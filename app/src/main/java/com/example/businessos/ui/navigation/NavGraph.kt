@@ -45,7 +45,7 @@ fun NavGraph(
     val session by authRepository.session.collectAsState()
 
     val startDestination = when {
-        session == null -> Screen.Login.route
+        session == null -> Screen.Welcome.route
         session?.activeBusinessId == null -> Screen.WorkspaceSwitcher.route
         else -> Screen.BusinessHome.route
     }
@@ -54,6 +54,13 @@ fun NavGraph(
         navController = navController,
         startDestination = startDestination
     ) {
+        composable(Screen.Welcome.route) {
+            com.example.businessos.ui.warm.WelcomeScreen(
+                onNewUser = { navController.navigate(Screen.Signup.route) },
+                onExistingUser = { navController.navigate(Screen.Login.route) }
+            )
+        }
+
         // Auth: Login
         composable(Screen.Login.route) {
             val authViewModel: AuthViewModel = viewModel(factory = viewModelFactory)
@@ -66,11 +73,11 @@ fun NavGraph(
                     appLock.unlock()
                     if (hasBusiness) {
                         navController.navigate(Screen.BusinessHome.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
                         }
                     } else {
                         navController.navigate(Screen.WorkspaceSwitcher.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
                         }
                     }
                 }
@@ -88,7 +95,7 @@ fun NavGraph(
                 onSignupSuccess = {
                     appLock.unlock()
                     navController.navigate(Screen.WorkspaceSwitcher.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 }
             )

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
@@ -82,151 +83,72 @@ fun WorkspaceSwitcherScreen(
     val businesses by viewModel.businesses.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
 
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = DarkBackground
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp)
+    Surface(modifier = Modifier.fillMaxSize(), color = DarkBackground) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = AppLanguageManager.tr("Companies", "Kampuni"),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = AppLanguageManager.tr("Signed in as", "Umeingia kama") + " ${session?.name ?: ""}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("B", fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = com.example.businessos.ui.theme.Burgundy)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(AppLanguageManager.tr("Your businesses", "Biashara zako"), style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                        Text(AppLanguageManager.tr("Choose a business to manage", "Chagua biashara ya kusimamia"), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    }
                     IconButton(onClick = { viewModel.logout(onLogout) }) {
-                        Icon(Icons.Default.Logout, contentDescription = "Logout", tint = TextMuted)
+                        Icon(Icons.Default.Logout, contentDescription = AppLanguageManager.tr("Sign out", "Toka"), tint = TextMuted)
                     }
                 }
             }
-
             if (errorMessage != null) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1515)),
-                    border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1515)),
+                        border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = errorMessage ?: "",
-                            color = Color(0xFFFFB4B4),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { viewModel.clearError() }) {
-                            Text(AppLanguageManager.tr("Dismiss", "Funga"), color = AmberAccent)
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(errorMessage ?: "", color = Color(0xFFFFB4B4), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { viewModel.clearError() }) { Text(AppLanguageManager.tr("Dismiss", "Funga"), color = Color.White) }
                         }
                     }
                 }
             }
-
-            Text(
-                text = AppLanguageManager.tr("Choose a company", "Chagua kampuni"),
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(businesses, key = { it.id }) { biz ->
-                    val isCurrent = biz.id == session?.activeBusinessId
-                    BusinessCard(
-                        business = biz,
-                        isSelected = isCurrent,
-                        onClick = {
-                            viewModel.switchWorkspace(biz.id) {
-                                onWorkspaceSelected()
-                            }
-                        }
-                    )
-                }
-
-                if (businesses.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            colors = CardDefaults.cardColors(containerColor = CardBackground),
-                            border = BorderStroke(1.dp, CardBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Storefront,
-                                    contentDescription = null,
-                                    tint = AmberAccent,
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = AppLanguageManager.tr("No companies yet", "Hakuna kampuni bado"),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = AppLanguageManager.tr("Add your auto garage or Kariakor stall to begin.", "Ongeza gereji yako au kibanda cha Kariakor kuanza."),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                )
-                            }
+            items(businesses, key = { it.id }) { biz ->
+                BusinessCard(
+                    business = biz,
+                    isSelected = biz.id == session?.activeBusinessId,
+                    onClick = { viewModel.switchWorkspace(biz.id) { onWorkspaceSelected() } }
+                )
+            }
+            item {
+                // Add a business: same card style as the others
+                com.example.businessos.ui.warm.WarmCard(Modifier.clickable { onAddBusiness() }) {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        com.example.businessos.ui.warm.RoundArrow(Icons.Default.Add)
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(AppLanguageManager.tr("Add a business", "Ongeza biashara"), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = TextPrimary)
+                            Text(AppLanguageManager.tr("Auto garage or leather shop", "Gereji au duka la ngozi"), color = TextSecondary, fontSize = 14.sp)
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = onAddBusiness,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AmberAccent,
-                    contentColor = TextOnAccent
-                )
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = AppLanguageManager.tr("Add a company", "Ongeza kampuni"),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
+            item {
+                // Locked "Coming soon" card
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(com.example.businessos.ui.theme.TanBanner).padding(vertical = 26.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = com.example.businessos.ui.theme.LeatherBrown, modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(AppLanguageManager.tr("Coming soon", "Inakuja hivi karibuni"), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = TextPrimary)
+                        Text(AppLanguageManager.tr("More ways to grow your business.", "Njia zaidi za kukuza biashara yako."), color = TextSecondary, fontSize = 14.sp)
+                    }
+                }
             }
         }
     }
@@ -238,67 +160,36 @@ fun BusinessCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) DarkSurfaceElevated else CardBackground
-        ),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isSelected) AmberAccent else CardBorder
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            com.example.businessos.ui.components.BusinessLogo(business.id)
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = business.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (business.isGarageEnabled && business.isShopEnabled) AppLanguageManager.tr("Sales and job orders", "Mauzo na kazi") else if (business.isGarageEnabled) AppLanguageManager.tr("Job orders", "Kazi za wateja") else AppLanguageManager.tr("Sales", "Mauzo"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
+    val isGarage = business.isGarageEnabled && !business.isShopEnabled
+    val barColor = if (isGarage) com.example.businessos.ui.theme.LeatherBrown else com.example.businessos.ui.theme.LeatherOrange
+    val tagline = if (isGarage) AppLanguageManager.tr("Cars. Skills. A smoother day.", "Magari. Ujuzi. Siku nyepesi.")
+        else AppLanguageManager.tr("From craft to customers.", "Kutoka ufundi hadi wateja.")
+    val subline = if (isGarage) AppLanguageManager.tr("Keep them moving.", "Yaendelee kutembea.")
+        else AppLanguageManager.tr("Make it count.", "Fanya ihesabike.")
+    com.example.businessos.ui.warm.WarmCard(Modifier.clickable { onClick() }) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().background(barColor).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(business.name, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, color = com.example.businessos.ui.theme.CreamText, maxLines = 1)
+                    Text(if (isGarage) AppLanguageManager.tr("Auto garage", "Gereji") else AppLanguageManager.tr("Leather shop", "Duka la ngozi"), fontSize = 13.sp, color = com.example.businessos.ui.theme.CreamText.copy(alpha = 0.8f))
                 }
+                com.example.businessos.ui.components.BusinessLogo(business.id, size = 36.dp)
             }
-
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(AmberAccent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Active",
-                        tint = TextOnAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
+            Column(Modifier.padding(12.dp)) {
+                com.example.businessos.ui.warm.LeatherPanel(Modifier.fillMaxWidth().height(110.dp), dark = isGarage) {
+                    Icon(if (isGarage) Icons.Default.Build else Icons.Default.Storefront, contentDescription = null, tint = com.example.businessos.ui.theme.Brass.copy(alpha = 0.55f), modifier = Modifier.size(52.dp))
                 }
-            } else {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = TextMuted
-                )
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tagline, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(subline, color = TextSecondary, fontSize = 13.sp)
+                        if (isSelected) Text(AppLanguageManager.tr("Open now", "Imefunguliwa"), color = com.example.businessos.ui.theme.Burgundy, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    com.example.businessos.ui.warm.RoundArrow(Icons.Default.ChevronRight)
+                }
             }
         }
     }

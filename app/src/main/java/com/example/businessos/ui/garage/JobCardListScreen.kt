@@ -169,7 +169,7 @@ fun JobCardListScreen(
                     FilterChip(
                         selected = selectedStage == stage,
                         onClick = { viewModel.setStageFilter(stage) },
-                        label = { Text("${stage.title} ($count)") },
+                        label = { Text("${com.example.businessos.ui.warm.stageLabel(stage, isGarage)} ($count)") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmberAccent,
                             selectedLabelColor = TextOnAccent,
@@ -309,7 +309,7 @@ fun JobCardRow(
                     }
                 }
 
-                JobStagePill(stage = jobCard.stage)
+                JobStagePill(stage = jobCard.stage, isGarage = isGarage)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -351,24 +351,24 @@ fun JobCardRow(
 }
 
 @Composable
-fun JobStagePill(stage: JobStage) {
-    val (bgColor, textColor) = when (stage) {
-        JobStage.INTAKE -> Pair(DarkSurface, Color(0xFF93C5FD))
-        JobStage.DIAGNOSIS -> Pair(Color(0xFF2E1A38), StatusPurple)
-        JobStage.PARTS_ASSIGNED -> Pair(Color(0xFF1B2B38), StatusBlue)
-        JobStage.AWAITING_APPROVAL -> Pair(AmberAccent.copy(alpha = 0.14f), StatusAmber)
-        JobStage.IN_PROGRESS -> Pair(Color(0xFF381010), StatusRed)
-        JobStage.COMPLETED -> Pair(StatusGreen.copy(alpha = 0.14f), StatusGreen)
-        JobStage.INVOICED -> Pair(StatusGreen.copy(alpha = 0.14f), TealAccent)
-        JobStage.CANCELLED -> Pair(DarkSurface, Color(0xFF9CA3AF))
+fun JobStagePill(stage: JobStage, isGarage: Boolean = true) {
+    val textColor = when (stage) {
+        JobStage.INTAKE -> com.example.businessos.ui.theme.LeatherBrown
+        JobStage.DIAGNOSIS -> StatusPurple
+        JobStage.PARTS_ASSIGNED -> StatusBlue
+        JobStage.AWAITING_APPROVAL -> StatusAmber
+        JobStage.IN_PROGRESS -> com.example.businessos.ui.theme.Burgundy
+        JobStage.COMPLETED -> StatusGreen
+        JobStage.INVOICED -> TealAccent
+        JobStage.CANCELLED -> Color(0xFF8A7563)
     }
 
     Surface(
-        color = bgColor,
+        color = textColor.copy(alpha = 0.14f),
         shape = RoundedCornerShape(12.dp)
     ) {
         Text(
-            text = stage.title,
+            text = com.example.businessos.ui.warm.stageLabel(stage, isGarage),
             color = textColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,

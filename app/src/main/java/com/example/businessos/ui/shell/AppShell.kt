@@ -41,6 +41,15 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
@@ -100,6 +109,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.businessos.data.model.InvoiceStatus
 import com.example.businessos.data.model.JobStage
+import com.example.businessos.ui.warm.*
+import com.example.businessos.ui.theme.Burgundy
+import com.example.businessos.ui.theme.LeatherBrown
+import com.example.businessos.ui.theme.LeatherOrange
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.Permission
 import com.example.businessos.data.model.Role
@@ -389,6 +402,75 @@ fun AppShell(
         }
     }
 
+
+    // ---- Warm Craft dashboard data ----
+    val nowMs = System.currentTimeMillis()
+    val monthStart = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val lastMonthStart = Calendar.getInstance().apply { timeInMillis = monthStart; add(Calendar.MONTH, -1) }.timeInMillis
+    val elapsedMs = nowMs - monthStart
+    val liveSales = sales.filter { !it.isVoided }
+    val liveExpenses = expenses.filter { !it.isVoided }
+    fun cumulative(points: List<Pair<Long, Long>>): List<Long> {
+        val days = (((nowMs - monthStart) / 86_400_000L).toInt() + 1).coerceAtLeast(2)
+        val arr = LongArray(days)
+        points.forEach { (t, v) -> if (t >= monthStart) arr[((t - monthStart) / 86_400_000L).toInt().coerceIn(0, days - 1)] += v }
+        var run = 0L
+        return arr.map { run += it; run }
+    }
+    fun trendPct(cur: Long, prev: Long): Int? = if (prev <= 0L) null else (((cur - prev) * 100) / prev).toInt()
+    val salesMtdCents = liveSales.filter { it.createdAt >= monthStart }.sumOf { it.totalCents }
+    val salesPrevCents = liveSales.filter { it.createdAt >= lastMonthStart && it.createdAt < lastMonthStart + elapsedMs }.sumOf { it.totalCents }
+    val costMtdCents = liveExpenses.filter { it.createdAt >= monthStart }.sumOf { it.amountCents }
+    val costPrevCents = liveExpenses.filter { it.createdAt >= lastMonthStart && it.createdAt < lastMonthStart + elapsedMs }.sumOf { it.amountCents }
+    val moneyCards = buildList {
+        if (can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE)) {
+            add(DashMoney(AppLanguageManager.tr("Sales (this month)", "Mauzo (mwezi huu)"), Money(salesMtdCents), cumulative(liveSales.map { it.createdAt to it.totalCents }), trendPct(salesMtdCents, salesPrevCents), true))
+        }
+        if (can(Permission.VIEW_FINANCIAL_REPORTS)) {
+            add(DashMoney(AppLanguageManager.tr("Costs (this month)", "Gharama (mwezi huu)"), Money(costMtdCents), cumulative(liveExpenses.map { it.createdAt to it.amountCents }), trendPct(costMtdCents, costPrevCents), false))
+        }
+    }
+    val liveJobs = jobCards.filter { !it.isVoided }
+    val openJobs = liveJobs.filter { it.stage != JobStage.INVOICED && it.stage != JobStage.CANCELLED }
+    val inWork = openJobs.count { it.stage != JobStage.INTAKE && it.stage != JobStage.COMPLETED }
+    val doneToday = liveJobs.count { (it.stage == JobStage.COMPLETED || it.stage == JobStage.INVOICED) && it.updatedAt >= dayStart }
+    val dashStats = buildList {
+        if (isGarage) {
+            add(AppLanguageManager.tr("Booked", "Zilizopokelewa") to "${openJobs.count { it.stage == JobStage.INTAKE }}")
+            add(AppLanguageManager.tr("In service", "Zinatengenezwa") to "$inWork")
+        } else {
+            add(AppLanguageManager.tr("Orders", "Oda") to "${openJobs.size}")
+            add(AppLanguageManager.tr("In production", "Zinatengenezwa") to "$inWork")
+        }
+        add(AppLanguageManager.tr("Completed", "Zilizokamilika") to "$doneToday")
+        if (can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE)) add(AppLanguageManager.tr("Today's sales", "Mauzo ya leo") to salesToday.formatted)
+    }
+    val stageOrder = listOf(JobStage.INTAKE, JobStage.DIAGNOSIS, JobStage.PARTS_ASSIGNED, JobStage.AWAITING_APPROVAL, JobStage.IN_PROGRESS, JobStage.COMPLETED)
+    val garageIcons = listOf(Icons.Default.DirectionsCar, Icons.Default.Search, Icons.Default.Settings, Icons.Default.Assignment, Icons.Default.Handyman, Icons.Default.CheckCircle)
+    val leatherIcons = listOf(Icons.Default.Assignment, Icons.Default.Inventory2, Icons.Default.ContentCut, Icons.Default.Edit, Icons.Default.Brush, Icons.Default.CheckCircle)
+    val stageTints = listOf(Burgundy, LeatherBrown, LeatherOrange, Burgundy, LeatherBrown, com.example.businessos.ui.theme.StatusGreen)
+    val dashStages = stageOrder.mapIndexed { i, st ->
+        DashStage(stageLabel(st, isGarage), openJobs.count { it.stage == st }, if (isGarage) garageIcons[i] else leatherIcons[i], stageTints[i])
+    }
+    val dashProgress = if (openJobs.isEmpty()) 0f else openJobs.map { stageOrder.indexOf(it.stage).coerceAtLeast(0) }.average().toFloat() / (stageOrder.size - 1)
+    fun stageColor(st: JobStage): androidx.compose.ui.graphics.Color = when (st) {
+        JobStage.COMPLETED, JobStage.INVOICED -> com.example.businessos.ui.theme.StatusGreen
+        JobStage.IN_PROGRESS -> Burgundy
+        JobStage.CANCELLED -> TextSecondary
+        else -> LeatherOrange
+    }
+    val timeFmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+    val dashRows = liveJobs.sortedByDescending { it.updatedAt }.take(4).map { j ->
+        if (isGarage) {
+            val car = listOf(j.vehicleMake, j.vehicleModel).filter { it.isNotBlank() }.joinToString(" ").ifBlank { j.vehiclePlate }
+            DashRow(car, if (car == j.vehiclePlate) "" else j.vehiclePlate, stageLabel(j.stage, true), stageColor(j.stage), timeFmt.format(java.util.Date(j.updatedAt)), Icons.Default.DirectionsCar)
+        } else {
+            DashRow(j.jobNumber, j.vehiclePlate, stageLabel(j.stage, false), stageColor(j.stage), "", Icons.Default.Assignment)
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -473,12 +555,12 @@ fun AppShell(
             containerColor = DarkBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
+                if (tab != ShellTab.HOME) TopAppBar(
                     title = {
                         Text(
                             text = when (tab) {
                                 ShellTab.HOME -> AppLanguageManager.tr("Home", "Mwanzo")
-                                ShellTab.DATA_ENTRY -> AppLanguageManager.tr("Data entry", "Ingiza data")
+                                ShellTab.DATA_ENTRY -> AppLanguageManager.tr("Work", "Kazi")
                                 ShellTab.PENDINGS -> AppLanguageManager.tr("Pending", "Yanayosubiri")
                                 ShellTab.MORE -> AppLanguageManager.tr("More", "Zaidi")
                             },
@@ -501,14 +583,10 @@ fun AppShell(
             bottomBar = {
                 NavigationBar(containerColor = DarkSurface) {
                     ShellNavItem(tab == ShellTab.HOME, Icons.Default.Home, AppLanguageManager.tr("Home", "Mwanzo")) { tab = ShellTab.HOME }
-                    ShellNavItem(tab == ShellTab.DATA_ENTRY, Icons.Default.EditNote, AppLanguageManager.tr("Data entry", "Ingiza")) { tab = ShellTab.DATA_ENTRY }
-                    ShellNavItem(tab == ShellTab.PENDINGS, Icons.Default.PendingActions, AppLanguageManager.tr("Pending", "Yanasubiri")) { tab = ShellTab.PENDINGS }
+                    ShellNavItem(tab == ShellTab.DATA_ENTRY, Icons.Default.EditNote, AppLanguageManager.tr("Work", "Kazi")) { tab = ShellTab.DATA_ENTRY }
+                    if (can(Permission.MANAGE_STAFF)) ShellNavItem(false, Icons.Default.Group, AppLanguageManager.tr("Team", "Timu")) { onNavigateToStaff() }
+                    if (can(Permission.VIEW_FINANCIAL_REPORTS)) ShellNavItem(false, Icons.Default.Assessment, AppLanguageManager.tr("Reports", "Ripoti")) { onNavigateToAccounting() }
                     ShellNavItem(tab == ShellTab.MORE, Icons.Default.MoreHoriz, AppLanguageManager.tr("More", "Zaidi")) { tab = ShellTab.MORE }
-                    if (isLandscape) {
-                        ShellNavItem(false, Icons.Default.ArrowForward, AppLanguageManager.tr("Go to", "Nenda")) {
-                            scope.launch { drawerState.open() }
-                        }
-                    }
                 }
             }
         ) { padding ->
@@ -518,20 +596,24 @@ fun AppShell(
                     .padding(padding)
             ) {
                 when (tab) {
-                    ShellTab.HOME -> HomeContent(
-                        isLandscape = isLandscape,
-                        salesToday = salesToday,
-                        expensesToday = expensesToday,
-                        owed = owedTotal,
-                        showNewSale = shopOn && can(Permission.MAKE_SALE),
-                        showNewJob = jobsOn && can(Permission.INTAKE_JOB),
-                        newOrderLabel = newOrderLabel,
-                        attentionCount = pendings.size,
-                        canSeeReports = can(Permission.VIEW_FINANCIAL_REPORTS),
-                        canSeeSalesToday = can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE),
-                        onNewSale = onNavigateToPos,
-                        onNewJob = onNavigateToJobOrders,
-                        onSeeAttention = { tab = ShellTab.PENDINGS }
+                    ShellTab.HOME -> DashboardContent(
+                        companyName = companyName,
+                        headerIcon = if (isGarage) Icons.Default.Build else Icons.Default.Storefront,
+                        dateText = java.text.SimpleDateFormat("EEE, MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
+                        stats = dashStats,
+                        bannerIcon = if (isGarage) Icons.Default.Settings else Icons.Default.Edit,
+                        bannerTitle = if (isGarage) AppLanguageManager.tr("Keep your engines turning.", "Endelea kuzungusha injini.") else AppLanguageManager.tr("Craft today.", "Tengeneza leo."),
+                        bannerSub = if (isGarage) AppLanguageManager.tr("Jobs. Parts. Progress.", "Kazi. Vipuri. Maendeleo.") else AppLanguageManager.tr("Grow tomorrow.", "Kua kesho."),
+                        stageTitle = if (isGarage) AppLanguageManager.tr("Work overview", "Muhtasari wa kazi") else AppLanguageManager.tr("Production workflow", "Hatua za utengenezaji"),
+                        stages = dashStages,
+                        progress = dashProgress,
+                        listTitle = if (isGarage) AppLanguageManager.tr("Recent activity", "Shughuli za hivi karibuni") else AppLanguageManager.tr("Orders", "Oda"),
+                        rows = dashRows,
+                        moneyCards = moneyCards,
+                        needsAttention = pendings.isNotEmpty(),
+                        onHeaderIcon = { scope.launch { drawerState.open() } },
+                        onBell = { tab = ShellTab.PENDINGS },
+                        onOpenWork = onNavigateToJobOrders
                     )
 
                     ShellTab.DATA_ENTRY -> EntryGrid(dataEntries)
@@ -629,11 +711,11 @@ private fun DrawerItem(
 
 @Composable
 private fun navItemColors() = NavigationBarItemDefaults.colors(
-    selectedIconColor = AmberAccent,
-    selectedTextColor = AmberAccent,
+    selectedIconColor = Burgundy,
+    selectedTextColor = Burgundy,
     unselectedIconColor = TextSecondary,
     unselectedTextColor = TextSecondary,
-    indicatorColor = DarkSurfaceElevated
+    indicatorColor = androidx.compose.ui.graphics.Color.Transparent
 )
 
 @Composable

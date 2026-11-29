@@ -107,6 +107,7 @@ fun JobCardDetailScreen(
     val parts by partsFlow.collectAsState(initial = emptyList())
     val stageHistory by historyFlow.collectAsState(initial = emptyList())
     val userRole = session?.activeRole ?: Role.CASHIER
+    val isGarage = session?.isGarageEnabled == true && session?.isShopEnabled != true
 
     val errorMessage by viewModel.errorMessage.collectAsState()
     val successMessage by viewModel.successMessage.collectAsState()
@@ -182,7 +183,7 @@ fun JobCardDetailScreen(
                         )
                     }
 
-                    JobStagePill(stage = jobCard.stage)
+                    JobStagePill(stage = jobCard.stage, isGarage = isGarage)
                 }
             }
 
@@ -235,7 +236,7 @@ fun JobCardDetailScreen(
                 }
 
                 // WhatsApp Approval Section
-                if (jobCard.stage == JobStage.AWAITING_APPROVAL) {
+                if (isGarage && jobCard.stage == JobStage.AWAITING_APPROVAL) {
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -407,7 +408,7 @@ fun JobCardDetailScreen(
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = transition.stage.title,
+                                                text = com.example.businessos.ui.warm.stageLabel(transition.stage, isGarage),
                                                 fontWeight = FontWeight.Bold,
                                                 color = TextPrimary,
                                                 fontSize = 14.sp
@@ -459,7 +460,7 @@ fun JobCardDetailScreen(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent)
                         ) {
-                            Text(AppLanguageManager.tr("Move to ${nextStage.title}", "Hamisha hadi ${nextStage.title}"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(AppLanguageManager.tr("Move to ${com.example.businessos.ui.warm.stageLabel(nextStage, isGarage)}", "Hamisha hadi ${com.example.businessos.ui.warm.stageLabel(nextStage, isGarage)}"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -492,6 +493,7 @@ fun JobCardDetailScreen(
         if (showReopenDialog) {
             ReopenStageDialog(
                 currentStage = jobCard.stage,
+                isGarage = isGarage,
                 onDismiss = { showReopenDialog = false },
                 onConfirm = { targetStage, reason ->
                     viewModel.reopenStage(jobCard.id, targetStage, reason)
@@ -637,7 +639,8 @@ fun AddPartDialog(
 fun ReopenStageDialog(
     currentStage: JobStage,
     onDismiss: () -> Unit,
-    onConfirm: (JobStage, String) -> Unit
+    onConfirm: (JobStage, String) -> Unit,
+    isGarage: Boolean = true
 ) {
     val eligibleStages = JobStage.entries.filter { it.order < currentStage.order }
     var selectedTarget by remember { mutableStateOf(eligibleStages.lastOrNull() ?: JobStage.INTAKE) }
@@ -669,7 +672,7 @@ fun ReopenStageDialog(
                             colors = RadioButtonDefaults.colors(selectedColor = AmberAccent)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stage.title, color = TextPrimary, fontSize = 14.sp)
+                        Text(com.example.businessos.ui.warm.stageLabel(stage, isGarage), color = TextPrimary, fontSize = 14.sp)
                     }
                 }
 

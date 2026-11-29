@@ -12,39 +12,39 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF1E3A8A), // Clean business navy
+    primary = Color(0xFF6B1A27),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFF1F5F9),
-    onPrimaryContainer = Color(0xFF0F172A),
-    secondary = Color(0xFF0F766E),
+    primaryContainer = Color(0xFFEFE3D0),
+    onPrimaryContainer = Color(0xFF2B1A14),
+    secondary = Color(0xFFB4642A),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF1F5F9),
-    onSecondaryContainer = Color(0xFF0F172A),
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFE2E8F0)
+    secondaryContainer = Color(0xFFEFE3D0),
+    onSecondaryContainer = Color(0xFF2B1A14),
+    background = Color(0xFFF4ECDF),
+    onBackground = Color(0xFF2B1A14),
+    surface = Color(0xFFFBF6EE),
+    onSurface = Color(0xFF2B1A14),
+    surfaceVariant = Color(0xFFEFE3D0),
+    onSurfaceVariant = Color(0xFF6B5444),
+    outline = Color(0xFFE3D5BF)
 )
 
 private val DarkColorScheme = darkColorScheme(
     primary = AmberAccent,
     onPrimary = TextOnAccent,
-    primaryContainer = Color(0xFF334155),
+    primaryContainer = Color(0xFF352720),
     onPrimaryContainer = AmberAccentLight,
     secondary = TealAccent,
     onSecondary = TextOnAccent,
-    secondaryContainer = Color(0xFF334155),
+    secondaryContainer = Color(0xFF352720),
     onSecondaryContainer = TealAccentLight,
-    background = Color(0xFF0F172A),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF1E293B),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF334155),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155)
+    background = Color(0xFF1C1310),
+    onBackground = Color(0xFFF6EDE0),
+    surface = Color(0xFF281C17),
+    onSurface = Color(0xFFF6EDE0),
+    surfaceVariant = Color(0xFF352720),
+    onSurfaceVariant = Color(0xFFCDBBA8),
+    outline = Color(0xFF352720)
 )
 
 @Composable
@@ -59,8 +59,8 @@ fun BusinessOSTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                window.statusBarColor = colorScheme.background.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
+                window.statusBarColor = BurgundyDark.toArgb()
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
             }
         }
     }

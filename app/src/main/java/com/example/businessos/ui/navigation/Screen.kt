@@ -1,6 +1,7 @@
 package com.example.businessos.ui.navigation
 
 sealed class Screen(val route: String) {
+    object Welcome : Screen("welcome")
     object Login : Screen("login")
     object Signup : Screen("signup")
     object WorkspaceSwitcher : Screen("workspace_switcher")

@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 
 /** Accent colours the owner can pick, for example to match their logo. White text reads clearly on every one. */
 enum class AccentTheme(val label: String, val swLabel: String, val main: Color, val light: Color, val dark: Color) {
+    BURGUNDY("Burgundy", "Zabibu", Color(0xFF6B1A27), Color(0xFFB4505C), Color(0xFF4F111B)),
     AMBER("Amber", "Chungwa", Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFF92400E)),
     TEAL("Teal", "Kijani-bluu", Color(0xFF0F766E), Color(0xFF14B8A6), Color(0xFF115E59)),
     BLUE("Blue", "Buluu", Color(0xFF1D4ED8), Color(0xFF60A5FA), Color(0xFF1E40AF)),
@@ -17,11 +18,11 @@ enum class AccentTheme(val label: String, val swLabel: String, val main: Color, 
 }
 
 object ThemeManager {
-    val accent = mutableStateOf(AccentTheme.AMBER)
+    val accent = mutableStateOf(AccentTheme.BURGUNDY)
 
     fun setAccent(context: Context, theme: AccentTheme) {
         accent.value = theme
-        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("accent_theme", theme.name).apply()
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("accent_theme_v2", theme.name).apply()
     }
 
     // Default to light theme (clean white background) as requested
@@ -30,7 +31,7 @@ object ThemeManager {
     fun init(context: Context) {
         val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
         isDarkMode.value = prefs.getBoolean("is_dark_mode", false)
-        accent.value = try { AccentTheme.valueOf(prefs.getString("accent_theme", "AMBER") ?: "AMBER") } catch (e: Exception) { AccentTheme.AMBER }
+        accent.value = try { AccentTheme.valueOf(prefs.getString("accent_theme_v2", "BURGUNDY") ?: "BURGUNDY") } catch (e: Exception) { AccentTheme.BURGUNDY }
     }
 
     fun setDarkMode(context: Context, dark: Boolean) {
