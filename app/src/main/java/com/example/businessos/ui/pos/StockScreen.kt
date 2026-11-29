@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.businessos.data.local.entity.ItemEntity
 import com.example.businessos.data.model.Money
+import com.example.businessos.data.model.Qty
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.ui.components.FullScreenForm
 import com.example.businessos.ui.theme.DarkBackground
@@ -115,7 +116,7 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                         }
                         Column {
                             val low = item.stockQty <= item.lowStockThreshold
-                            Text("${item.stockQty} ${item.unit}", color = if (low) StatusRed else TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("${Qty.format(item.stockQty)} ${item.unit}", color = if (low) StatusRed else TextPrimary, fontWeight = FontWeight.Bold)
                             if (low) Text(tr("Low", "Chini"), color = StatusRed)
                         }
                     }
@@ -157,7 +158,7 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     val units = if (kind == com.example.businessos.util.BusinessKind.STALL)
         listOf("pcs", "pair", "sq ft", "ft", "roll", "kg", "litre") else listOf("pcs", "pair", "set", "litre", "kg", "metre")
     val r = money(retail); val w = money(wholesale); val c = money(cost)
-    val q = qty.trim().ifEmpty { "0" }.toLongOrNull()
+    val q = if (qty.isBlank()) 0L else Qty.parse(qty)
     val valid = name.isNotBlank() && r != null && r > Money.ZERO && w != null && c != null && q != null && q >= 0
 
     FullScreenForm(
@@ -177,8 +178,8 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 NumberField(retail, { retail = it }, tr("Selling price (KES)", "Bei ya kuuza (KES)"))
                 NumberField(wholesale, { wholesale = it }, tr("Wholesale price (KES), optional", "Bei ya jumla (KES), si lazima"))
                 NumberField(cost, { cost = it }, tr("Buying price (KES), optional", "Bei ya kununua (KES), si lazima"))
-                NumberField(qty, { qty = it }, tr("Stock you have now", "Akiba uliyonayo sasa"), decimal = false)
-                NumberField(low, { low = it }, tr("Warn me when stock is at or below", "Nionye akiba ikiwa chini ya"), decimal = false)
+                NumberField(qty, { qty = it }, tr("Stock you have now (decimals ok, e.g. 12.5)", "Akiba uliyonayo sasa (desimali sawa, mf. 12.5)"))
+                NumberField(low, { low = it }, tr("Warn me when stock is at or below", "Nionye akiba ikiwa chini ya"))
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
@@ -187,7 +188,7 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 viewModel.addItemToInventory(
                     name = name.trim(), retail = r!!,
                     wholesale = if (w!! > Money.ZERO) w else r,
-                    stock = q!!, minStockLevel = low.toIntOrNull() ?: 3, cost = c!!,
+                    stock = q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
                     category = category.trim().ifBlank { null }, unit = unit
                 )
                 onClose()
@@ -201,16 +202,16 @@ private fun BuyStockForm(item: ItemEntity, viewModel: PosViewModel, onClose: () 
     var qty by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf(Money(item.costPriceCents).let { if (it > Money.ZERO) (it.cents / 100.0).toString().removeSuffix(".0") else "" }) }
     var method by remember { mutableStateOf(PaymentMethod.CASH) }
-    val q = qty.trim().toLongOrNull()
+    val q = Qty.parse(qty)
     val c = money(cost)
     FullScreenForm(
         onDismissRequest = onClose,
         title = { Text(tr("Buy stock: ${item.name}", "Nunua akiba: ${item.name}"), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${tr("In stock now", "Akiba sasa")}: ${item.stockQty} ${item.unit}", color = TextMuted)
-                NumberField(qty, { qty = it }, tr("How many did you buy", "Umenunua ngapi"), decimal = false)
-                NumberField(cost, { cost = it }, tr("Buying price each (KES)", "Bei ya kununua kila moja (KES)"))
+                Text("${tr("In stock now", "Akiba sasa")}: ${Qty.format(item.stockQty)} ${item.unit}", color = TextMuted)
+                NumberField(qty, { qty = it }, tr("How many did you buy (decimals ok)", "Umenunua kiasi gani (desimali sawa)"))
+                NumberField(cost, { cost = it }, tr("Buying price per ${item.unit} (KES)", "Bei ya kununua kwa ${item.unit} (KES)"))
                 Text(tr("How did you pay?", "Ulilipa vipi?"), color = TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(

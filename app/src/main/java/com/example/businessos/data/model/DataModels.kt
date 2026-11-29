@@ -8,10 +8,10 @@ data class PartItem(
     val name: String,
     val unitPrice: Money,
     val costPrice: Money = Money.ZERO,
-    val quantity: Int = 1,
+    val quantity: Long = Qty.ONE,
     val isStockDeducted: Boolean = false
 ) {
-    val total: Money get() = unitPrice * quantity
+    val total: Money get() = unitPrice.timesQty(quantity)
 }
 
 data class StageTransition(
@@ -23,12 +23,12 @@ data class StageTransition(
 data class SaleLineItem(
     val itemId: String,
     val itemName: String,
-    val qty: Int,
+    val qty: Long,
     val unitPrice: Money,
     val costPrice: Money = Money.ZERO,
     val priceType: PriceType = PriceType.RETAIL
 ) {
-    val subtotal: Money get() = unitPrice * qty
+    val subtotal: Money get() = unitPrice.timesQty(qty)
 }
 
 data class CurrentUserSession(

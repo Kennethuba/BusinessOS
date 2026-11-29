@@ -143,7 +143,7 @@ private fun saleText(business: String, s: SaleEntity, lines: List<SaleItemEntity
     appendLine(fmtDate(s.createdAt))
     s.customerName?.let { appendLine("${tr("Customer", "Mteja")}: $it") }
     appendLine()
-    lines.forEach { appendLine("${it.quantity} x ${it.itemName}  ${Money(it.subtotalCents).formatted}") }
+    lines.forEach { appendLine("${com.example.businessos.data.model.Qty.format(it.quantity)} x ${it.itemName}  ${Money(it.subtotalCents).formatted}") }
     appendLine()
     if (s.discountCents > 0) appendLine("${tr("Discount", "Punguzo")}: ${Money(s.discountCents).formatted}")
     appendLine("${tr("Total", "Jumla")}: ${Money(s.totalCents).formatted}")

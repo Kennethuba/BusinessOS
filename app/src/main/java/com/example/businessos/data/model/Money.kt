@@ -13,7 +13,6 @@ value class Money(val cents: Long) : Comparable<Money> {
     operator fun plus(other: Money): Money = Money(cents + other.cents)
     operator fun minus(other: Money): Money = Money(cents - other.cents)
     operator fun times(quantity: Int): Money = Money(cents * quantity.toLong())
-    operator fun times(quantity: Long): Money = Money(cents * quantity)
     operator fun unaryMinus(): Money = Money(-cents)
 
     val isPositive: Boolean get() = cents > 0L

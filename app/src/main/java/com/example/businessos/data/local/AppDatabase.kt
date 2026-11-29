@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.businessos.data.local.converters.Converters
 import com.example.businessos.data.local.dao.*
 import com.example.businessos.data.local.entity.*
@@ -66,13 +68,26 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
             synchronized(this) {
                 INSTANCE?.close()
                 INSTANCE = null
+            }
+        }
+
+        /**
+         * v1 -> v2: quantities become milli-units (1000 = 1 whole unit) so stock can hold decimals
+         * such as 2.5 sq ft. Columns keep their names and INTEGER type; only the values are scaled.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE items SET stockQty = stockQty * 1000, lowStockThreshold = lowStockThreshold * 1000")
+                db.execSQL("UPDATE stock_movements SET quantityDelta = quantityDelta * 1000, balanceAfter = balanceAfter * 1000")
+                db.execSQL("UPDATE sale_items SET quantity = quantity * 1000")
+                db.execSQL("UPDATE job_parts SET quantity = quantity * 1000")
             }
         }
 
@@ -86,7 +101,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    // No fallbackToDestructiveMigration — explicit migrations required from v1 onward.
+                    .addMigrations(MIGRATION_1_2)
+                    // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance
                 instance

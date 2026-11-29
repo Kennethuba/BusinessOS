@@ -107,29 +107,45 @@ class LedgerInvariantTest {
     }
 
     @Test
+    fun fractionalQuantitiesWorkForBuyingAndSelling() = runBlocking {
+        val item = repo.createItem(
+            "Hide", Money(10_000), Money(8_000), initialStock = 10_000L, costPrice = Money(6_000)
+        ).getOrThrow()
+        repo.receiveStock(item.id, 2_500L, Money(6_000), PaymentMethod.CASH).getOrThrow()
+        val sale = repo.recordSale(
+            null, null,
+            listOf(SaleLineItem(item.id, item.name, 2_750L, Money(10_000), Money(6_000))),
+            paymentMethod = PaymentMethod.CASH
+        ).getOrThrow()
+        assertEquals(9_750L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(27_500L, sale.totalCents)
+        assertBooksBalance()
+    }
+
+    @Test
     fun saleKeepsBooksBalancedAndReducesStock() = runBlocking {
         val item = repo.createItem(
-            "Shoe", Money(150_000), Money(120_000), initialStock = 10, costPrice = Money(90_000)
+            "Shoe", Money(150_000), Money(120_000), initialStock = 10000L, costPrice = Money(90_000)
         ).getOrThrow()
         assertBooksBalance()
         val sale = repo.recordSale(
             null, null,
-            listOf(SaleLineItem(item.id, item.name, 3, Money(150_000), Money(90_000))),
+            listOf(SaleLineItem(item.id, item.name, 3000L, Money(150_000), Money(90_000))),
             paymentMethod = PaymentMethod.CASH
         ).getOrThrow()
-        assertEquals(7L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(7000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
         assertEquals(450_000L, sale.totalCents)
         assertBooksBalance()
     }
 
     @Test
     fun voidingASaleRestoresStockAndKeepsBooksBalanced() = runBlocking {
-        val item = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 10).getOrThrow()
+        val item = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 10000L).getOrThrow()
         val sale = repo.recordSale(
-            null, null, listOf(SaleLineItem(item.id, item.name, 4, Money(150_000)))
+            null, null, listOf(SaleLineItem(item.id, item.name, 4000L, Money(150_000)))
         ).getOrThrow()
         assertTrue(repo.voidSale(sale.id, "customer returned").isSuccess)
-        assertEquals(10L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(10000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
         // The sale is kept (voided), never deleted.
         assertEquals(1L, scalar("SELECT COUNT(*) FROM sales WHERE id='${sale.id}'"))
         assertBooksBalance()
@@ -138,10 +154,10 @@ class LedgerInvariantTest {
     @Test
     fun creditSaleAndDeniPaymentKeepCustomerBalanceCorrect() = runBlocking {
         val customer = repo.createCustomer("Mama Wanjiru", "0722000111").getOrThrow()
-        val item = repo.createItem("Bag", Money(100_000), Money(80_000), initialStock = 5).getOrThrow()
+        val item = repo.createItem("Bag", Money(100_000), Money(80_000), initialStock = 5000L).getOrThrow()
         repo.recordSale(
             customer.id, customer.name,
-            listOf(SaleLineItem(item.id, item.name, 2, Money(100_000))),
+            listOf(SaleLineItem(item.id, item.name, 2000L, Money(100_000))),
             paymentMethod = PaymentMethod.CREDIT
         ).getOrThrow()
         assertEquals(200_000L, scalar("SELECT balanceCents FROM customers WHERE id='${customer.id}'"))
@@ -156,12 +172,12 @@ class LedgerInvariantTest {
         val userId = auth.session.value!!.userId
         val member = db.businessMemberDao().getMember(bizId, userId)!!
         db.businessMemberDao().insertMember(member.copy(canSellNegativeStock = false))
-        val item = repo.createItem("Hat", Money(50_000), Money(40_000), initialStock = 2).getOrThrow()
+        val item = repo.createItem("Hat", Money(50_000), Money(40_000), initialStock = 2000L).getOrThrow()
         val result = repo.recordSale(
-            null, null, listOf(SaleLineItem(item.id, item.name, 5, Money(50_000)))
+            null, null, listOf(SaleLineItem(item.id, item.name, 5000L, Money(50_000)))
         )
         assertTrue(result.isFailure)
-        assertEquals(2L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(2000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
         assertBooksBalance()
     }
 
@@ -185,13 +201,13 @@ class LedgerInvariantTest {
 
     @Test
     fun buyingStockOnCreditOwesTheSupplierAndKeepsBooksBalanced() = runBlocking {
-        val item = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 2, costPrice = Money(90_000)).getOrThrow()
+        val item = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 2000L, costPrice = Money(90_000)).getOrThrow()
         assertBooksBalance()
-        repo.receiveStock(item.id, 10, Money(95_000), PaymentMethod.CREDIT).getOrThrow()
-        assertEquals(12L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        repo.receiveStock(item.id, 10_000, Money(95_000), PaymentMethod.CREDIT).getOrThrow()
+        assertEquals(12000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
         assertEquals(950_000L, scalar("SELECT balanceCents FROM accounts WHERE code='2010'"))
         assertBooksBalance()
-        repo.receiveStock(item.id, 5, Money(95_000), PaymentMethod.CASH).getOrThrow()
+        repo.receiveStock(item.id, 5_000, Money(95_000), PaymentMethod.CASH).getOrThrow()
         assertEquals(100_000L - 475_000L, scalar("SELECT balanceCents FROM accounts WHERE code='1010'"))
         assertBooksBalance()
         assertTrue(repo.receiveStock(item.id, 0, Money(1)).isFailure)
@@ -210,9 +226,9 @@ class LedgerInvariantTest {
     @Test
     fun twoCompaniesNeverShareData() = runBlocking {
         // Company A (the one from setUp) gets an item, a customer and a sale.
-        val itemA = repo.createItem("Hide", Money(100_000), Money(80_000), initialStock = 5).getOrThrow()
+        val itemA = repo.createItem("Hide", Money(100_000), Money(80_000), initialStock = 5000L).getOrThrow()
         repo.createCustomer("Mama A", "0722000111").getOrThrow()
-        repo.recordSale(null, null, listOf(SaleLineItem(itemA.id, itemA.name, 1, Money(100_000)))).getOrThrow()
+        repo.recordSale(null, null, listOf(SaleLineItem(itemA.id, itemA.name, 1000L, Money(100_000)))).getOrThrow()
 
         // Company B is created next, as a garage, with its own opening cash.
         val b = auth.createBusiness("Garage B", isShopEnabled = false, isGarageEnabled = true, openingCash = Money(25_000)).getOrThrow()

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.businessos.data.model.Qty
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.businessos.data.local.entity.ItemEntity
@@ -49,7 +50,7 @@ fun StockAuditScreen(
     val countsMap = remember(items) {
         mutableStateMapOf<String, String>().apply {
             items.forEach { item ->
-                put(item.id, item.stockQty.toString())
+                put(item.id, Qty.format(item.stockQty))
             }
         }
     }
@@ -59,7 +60,7 @@ fun StockAuditScreen(
 
     // Compute stats
     val variances = items.map { item ->
-        val physical = countsMap[item.id]?.toLongOrNull() ?: item.stockQty
+        val physical = countsMap[item.id]?.let { Qty.parse(it) } ?: item.stockQty
         val diff = physical - item.stockQty
         Triple(item, physical, diff)
     }
@@ -175,8 +176,8 @@ fun StockAuditScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items, key = { it.id }) { item ->
-                    val currentInput = countsMap[item.id] ?: item.stockQty.toString()
-                    val physicalLong = currentInput.toLongOrNull() ?: item.stockQty
+                    val currentInput = countsMap[item.id] ?: Qty.format(item.stockQty)
+                    val physicalLong = Qty.parse(currentInput) ?: item.stockQty
                     val variance = physicalLong - item.stockQty
 
                     Card(
@@ -214,15 +215,15 @@ fun StockAuditScreen(
                                 Spacer(Modifier.height(2.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = AppLanguageManager.tr("Book: ${item.stockQty}", "Mfumo: ${item.stockQty}"),
+                                        text = AppLanguageManager.tr("Book: ${Qty.format(item.stockQty)}", "Mfumo: ${Qty.format(item.stockQty)}"),
                                         color = TextSecondary,
                                         fontSize = 12.sp
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = when {
-                                            variance < 0L -> "Tofauti: $variance (Pungufu)"
-                                            variance > 0L -> "Tofauti: +$variance (Ziada)"
+                                            variance < 0L -> "Tofauti: ${Qty.format(variance)} (Pungufu)"
+                                            variance > 0L -> "Tofauti: +${Qty.format(variance)} (Ziada)"
                                             else -> "Sawa"
                                         },
                                         color = when {
@@ -240,7 +241,7 @@ fun StockAuditScreen(
                             OutlinedTextField(
                                 value = currentInput,
                                 onValueChange = { countsMap[item.id] = it },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.width(75.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -286,8 +287,8 @@ fun StockAuditScreen(
                                 if (varied.isNotEmpty()) {
                                     appendLine("*MICHANGANUO YA TOFAUTI:*")
                                     varied.forEach { (item, physical, diff) ->
-                                        val mark = if (diff < 0L) "Pungufu: $diff" else "Ziada: +$diff"
-                                        appendLine("• ${item.name}: Mfumo=${item.stockQty}, Hesabu=$physical ($mark)")
+                                        val mark = if (diff < 0L) "Pungufu: ${Qty.format(diff)}" else "Ziada: +${Qty.format(diff)}"
+                                        appendLine("• ${item.name}: Mfumo=${Qty.format(item.stockQty)}, Hesabu=${Qty.format(physical)} ($mark)")
                                     }
                                 } else {
                                     appendLine("*Hakuna tofauti yoyote. Akiba iko sawa 100%!*")
@@ -311,7 +312,7 @@ fun StockAuditScreen(
                             coroutineScope.launch {
                                 isSubmitting = true
                                 val updates = items.map { item ->
-                                    val physical = countsMap[item.id]?.toLongOrNull() ?: item.stockQty
+                                    val physical = countsMap[item.id]?.let { Qty.parse(it) } ?: item.stockQty
                                     Pair(item, physical)
                                 }
                                 onConfirmAudit(updates)

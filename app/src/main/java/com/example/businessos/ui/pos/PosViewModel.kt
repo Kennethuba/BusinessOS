@@ -8,6 +8,8 @@ import com.example.businessos.data.model.CurrentUserSession
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.data.model.PriceType
+import com.example.businessos.data.model.Qty
+import com.example.businessos.data.model.timesQty
 import com.example.businessos.data.model.Role
 import com.example.businessos.data.model.SaleLineItem
 import com.example.businessos.data.repository.AuthRepository
@@ -21,7 +23,7 @@ import kotlinx.coroutines.launch
 
 data class CartItem(
     val item: ItemEntity,
-    var qty: Int = 1,
+    var qty: Long = Qty.ONE,
     var priceType: PriceType = PriceType.RETAIL,
     var customPrice: Money? = null
 ) {
@@ -29,7 +31,7 @@ data class CartItem(
         get() = customPrice ?: if (priceType == PriceType.RETAIL) Money(item.retailPriceCents) else Money(item.wholesalePriceCents)
 
     val subtotal: Money
-        get() = unitPrice * qty
+        get() = unitPrice.timesQty(qty)
 }
 
 class PosViewModel(
@@ -66,14 +68,16 @@ class PosViewModel(
         val existingIndex = currentList.indexOfFirst { it.item.id == item.id }
         if (existingIndex >= 0) {
             val existing = currentList[existingIndex]
-            currentList[existingIndex] = existing.copy(qty = existing.qty + 1)
+            currentList[existingIndex] = existing.copy(qty = existing.qty + Qty.ONE)
         } else {
-            currentList.add(CartItem(item = item, qty = 1))
+            currentList.add(CartItem(item = item, qty = Qty.ONE))
         }
         _cart.value = currentList
     }
 
-    fun updateCartQty(itemId: String, delta: Int) {
+    fun setCartQty(itemId: String, milli: Long) = updateCartQty(itemId, milli - (_cart.value.firstOrNull { it.item.id == itemId }?.qty ?: milli))
+
+    fun updateCartQty(itemId: String, delta: Long) {
         val currentList = _cart.value.toMutableList()
         val index = currentList.indexOfFirst { it.item.id == itemId }
         if (index >= 0) {
@@ -122,7 +126,7 @@ class PosViewModel(
         retail: Money,
         wholesale: Money,
         stock: Long,
-        minStockLevel: Int = 3,
+        minStockLevel: Long = 3000L,
         cost: Money = Money.ZERO,
         category: String? = null,
         unit: String = "pcs",

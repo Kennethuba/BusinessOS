@@ -31,7 +31,7 @@ data class JobPartEntity(
     val jobCardId: String,
     val itemId: String? = null,
     val partName: String,
-    val quantity: Int = 1,
+    val quantity: Long = 1000L,
     val unitPriceCents: Long = 0L,
     val costPriceCents: Long = 0L,
     val isStockDeducted: Boolean = false

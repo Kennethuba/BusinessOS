@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.example.businessos.data.local.entity.CustomerEntity
 import com.example.businessos.data.local.entity.ItemEntity
 import com.example.businessos.data.model.PaymentMethod
+import com.example.businessos.data.model.Qty
 import com.example.businessos.data.model.PriceType
 import com.example.businessos.data.model.Role
 import com.example.businessos.ui.components.BusinessOsTopBar
@@ -132,7 +133,7 @@ fun PosScreen(
     }
 
     val totalAmount = Money(cart.sumOf { it.subtotal.cents })
-    val totalQty = cart.sumOf { it.qty }
+    val totalQty = Qty.format(cart.sumOf { it.qty })
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -233,7 +234,7 @@ fun PosScreen(
                                 fontSize = 14.sp
                             )
                             Text(
-                                text = lowStockItems.take(3).joinToString(", ") { "${it.name} (${it.stockQty})" } + if (lowStockItems.size > 3) "..." else "",
+                                text = lowStockItems.take(3).joinToString(", ") { "${it.name} (${Qty.format(it.stockQty)})" } + if (lowStockItems.size > 3) "..." else "",
                                 color = TextPrimary,
                                 fontSize = 12.sp
                             )
@@ -355,7 +356,7 @@ fun PosScreen(
                         val inCart = cart.find { it.item.id == item.id }
                         PosItemGridCard(
                             item = item,
-                            inCartQty = inCart?.qty ?: 0,
+                            inCartQty = inCart?.qty ?: 0L,
                             onAddToCart = { viewModel.addToCart(item) }
                         )
                     }
@@ -371,7 +372,7 @@ fun PosScreen(
                         val inCart = cart.find { it.item.id == item.id }
                         PosItemRow(
                             item = item,
-                            inCartQty = inCart?.qty ?: 0,
+                            inCartQty = inCart?.qty ?: 0L,
                             onAddToCart = { viewModel.addToCart(item) }
                         )
                     }
@@ -454,6 +455,7 @@ fun PosScreen(
                     cart = cart,
                     role = session?.activeRole ?: Role.CASHIER,
                     onQtyDelta = { id, delta -> viewModel.updateCartQty(id, delta) },
+                    onQtySet = { id, milli -> viewModel.setCartQty(id, milli) },
                     onTogglePriceType = { id -> viewModel.togglePriceType(id) },
                     onOverridePrice = { id, newPrice -> viewModel.overrideItemPrice(id, Money.fromShillingsDouble(newPrice)) },
                     onCheckout = {
@@ -488,7 +490,7 @@ fun PosScreen(
             AddItemDialog(
                 onDismiss = { showAddItemDialog = false },
                 onAdd = { name, retail, wholesale, stock, minStock, photo ->
-                    viewModel.addItemToInventory(name, Money.fromShillingsDouble(retail), Money.fromShillingsDouble(wholesale), stock.toLong(), minStock) { newItem ->
+                    viewModel.addItemToInventory(name, Money.fromShillingsDouble(retail), Money.fromShillingsDouble(wholesale), stock, minStock) { newItem ->
                         if (photo != null) {
                             StockImageStorage.saveCustomImage(context, newItem.id, photo)
                         }
@@ -503,7 +505,7 @@ fun PosScreen(
 @Composable
 fun PosItemGridCard(
     item: ItemEntity,
-    inCartQty: Int,
+    inCartQty: Long,
     onAddToCart: () -> Unit
 ) {
     Card(
@@ -540,7 +542,7 @@ fun PosItemGridCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "$inCartQty",
+                            text = Qty.format(inCartQty),
                             fontWeight = FontWeight.Bold,
                             color = TextOnAccent,
                             fontSize = 14.sp
@@ -577,7 +579,7 @@ fun PosItemGridCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${AppLanguageManager.tr("Stock", "Akiba")}: ${item.stockQty}" + if (item.stockQty <= item.minStockLevel) " (${AppLanguageManager.tr("low", "chini")})" else "",
+                    text = "${AppLanguageManager.tr("Stock", "Akiba")}: ${Qty.format(item.stockQty)}" + if (item.stockQty <= item.minStockLevel) " (${AppLanguageManager.tr("low", "chini")})" else "",
                     color = if (item.stockQty <= item.minStockLevel) StatusRed else TextMuted,
                     fontSize = 12.sp,
                     fontWeight = if (item.stockQty <= item.minStockLevel) FontWeight.Bold else FontWeight.Normal
@@ -602,7 +604,7 @@ fun PosItemGridCard(
 @Composable
 fun PosItemRow(
     item: ItemEntity,
-    inCartQty: Int,
+    inCartQty: Long,
     onAddToCart: () -> Unit
 ) {
     Card(
@@ -649,7 +651,7 @@ fun PosItemRow(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${AppLanguageManager.tr("Stock", "Akiba")}: ${item.stockQty}" + if (item.stockQty <= item.minStockLevel) " (${AppLanguageManager.tr("low", "chini")})" else "",
+                        text = "${AppLanguageManager.tr("Stock", "Akiba")}: ${Qty.format(item.stockQty)}" + if (item.stockQty <= item.minStockLevel) " (${AppLanguageManager.tr("low", "chini")})" else "",
                         color = if (item.stockQty <= item.minStockLevel) StatusRed else TextMuted,
                         fontSize = 12.sp,
                         fontWeight = if (item.stockQty <= item.minStockLevel) FontWeight.Bold else FontWeight.Normal
@@ -666,7 +668,7 @@ fun PosItemRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "$inCartQty",
+                        text = Qty.format(inCartQty),
                         fontWeight = FontWeight.Bold,
                         color = TextOnAccent
                     )
@@ -684,12 +686,15 @@ fun PosItemRow(
 fun CartSheetContent(
     cart: List<CartItem>,
     role: Role,
-    onQtyDelta: (String, Int) -> Unit,
+    onQtyDelta: (String, Long) -> Unit,
+    onQtySet: (String, Long) -> Unit,
     onTogglePriceType: (String) -> Unit,
     onOverridePrice: (String, Double) -> Unit,
     onCheckout: () -> Unit,
     onClear: () -> Unit
 ) {
+    var qtyTargetId by remember { mutableStateOf<String?>(null) }
+    var qtyInput by remember { mutableStateOf("") }
     var overrideTargetId by remember { mutableStateOf<String?>(null) }
     var overridePriceInput by remember { mutableStateOf("") }
 
@@ -778,16 +783,21 @@ fun CartSheetContent(
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onQtyDelta(cartItem.item.id, -1) }) {
+                                IconButton(onClick = { onQtyDelta(cartItem.item.id, -Qty.ONE) }) {
                                     Icon(Icons.Default.Remove, contentDescription = AppLanguageManager.tr("Minus", "Punguza"), tint = TextPrimary, modifier = Modifier.size(18.dp))
                                 }
                                 Text(
-                                    text = "${cartItem.qty}",
+                                    text = Qty.format(cartItem.qty),
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                    modifier = Modifier
+                                        .clickable {
+                                            qtyTargetId = cartItem.item.id
+                                            qtyInput = Qty.format(cartItem.qty)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
                                 )
-                                IconButton(onClick = { onQtyDelta(cartItem.item.id, 1) }) {
+                                IconButton(onClick = { onQtyDelta(cartItem.item.id, Qty.ONE) }) {
                                     Icon(Icons.Default.Add, contentDescription = AppLanguageManager.tr("Plus", "Ongeza"), tint = AmberAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -809,6 +819,36 @@ fun CartSheetContent(
         ) {
             Text(AppLanguageManager.tr("Proceed to Payment", "Endelea kulipa"), fontWeight = FontWeight.Bold)
         }
+    }
+
+    if (qtyTargetId != null) {
+        FullScreenForm(
+            onDismissRequest = { qtyTargetId = null },
+            containerColor = DarkSurface,
+            title = { Text(AppLanguageManager.tr("Quantity", "Kiasi"), color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = qtyInput,
+                    onValueChange = { qtyInput = it },
+                    label = { Text(AppLanguageManager.tr("Quantity (decimals allowed, e.g. 2.5)", "Kiasi (desimali inaruhusiwa, mf. 2.5)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val q = Qty.parse(qtyInput)
+                        if (q != null && q > 0) { onQtySet(qtyTargetId!!, q); qtyTargetId = null }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent)
+                ) { Text(AppLanguageManager.tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { qtyTargetId = null }) { Text(AppLanguageManager.tr("Cancel", "Ghairi"), color = TextSecondary) }
+            }
+        )
     }
 
     if (overrideTargetId != null) {
@@ -1105,7 +1145,7 @@ fun PaymentMethodPill(
 @Composable
 fun AddItemDialog(
     onDismiss: () -> Unit,
-    onAdd: (name: String, retail: Double, wholesale: Double, stock: Int, minStock: Int, photo: Bitmap?) -> Unit
+    onAdd: (name: String, retail: Double, wholesale: Double, stock: Long, minStock: Long, photo: Bitmap?) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var retailPrice by remember { mutableStateOf("") }
@@ -1280,7 +1320,7 @@ fun AddItemDialog(
                         value = stockQty,
                         onValueChange = { stockQty = it },
                         label = { Text(AppLanguageManager.tr("Starting quantity", "Idadi ya mwanzo")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1295,7 +1335,7 @@ fun AddItemDialog(
                         value = minStockLevel,
                         onValueChange = { minStockLevel = it },
                         label = { Text(AppLanguageManager.tr("Warn me at or below", "Nionye ikiwa chini ya")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1313,8 +1353,8 @@ fun AddItemDialog(
                 onClick = {
                     val r = retailPrice.toDoubleOrNull() ?: 0.0
                     val w = wholesalePrice.toDoubleOrNull() ?: 0.0
-                    val s = stockQty.toIntOrNull() ?: 0
-                    val m = minStockLevel.toIntOrNull() ?: 3
+                    val s = Qty.parse(stockQty) ?: 0L
+                    val m = Qty.parse(minStockLevel) ?: 3000L
                     if (name.isNotBlank() && r > 0) {
                         onAdd(name, r, w, s, m, capturedPhoto)
                     }

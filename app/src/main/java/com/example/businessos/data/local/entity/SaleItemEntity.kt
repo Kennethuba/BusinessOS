@@ -31,7 +31,7 @@ data class SaleItemEntity(
     val saleId: String,
     val itemId: String,
     val itemName: String,
-    val quantity: Int,
+    val quantity: Long,
     val unitPriceCents: Long,
     val costPriceCents: Long = 0L,
     val subtotalCents: Long

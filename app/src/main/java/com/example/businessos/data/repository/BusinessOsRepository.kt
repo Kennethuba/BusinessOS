@@ -299,7 +299,7 @@ class BusinessOsRepository(
         retailPrice: Money,
         wholesalePrice: Money,
         initialStock: Long = 0L,
-        lowStockThreshold: Int = 5,
+        lowStockThreshold: Long = 5000L,
         sku: String? = null,
         category: String? = null,
         unit: String = "pcs",
@@ -341,7 +341,7 @@ class BusinessOsRepository(
                     )
                 )
                 // Opening stock is worth money: Dr Inventory, Cr Owner's capital.
-                val value = costPrice * initialStock.toInt()
+                val value = costPrice.timesQty(initialStock)
                 val inventory = accountDao.getAccountByCode("1300", bizId)
                 val capital = accountDao.getAccountByCode("3010", bizId)
                 if (value > Money.ZERO && inventory != null && capital != null) {
@@ -382,7 +382,7 @@ class BusinessOsRepository(
         database.withTransaction {
             val item = itemDao.getItemById(itemId, bizId)
                 ?: throw IllegalArgumentException("Item not found")
-            val total = unitCost * quantity.toInt()
+            val total = unitCost.timesQty(quantity)
             val newBalance = item.stockQty + quantity
             itemDao.adjustStock(itemId, bizId, quantity)
             if (unitCost > Money.ZERO) {
@@ -418,7 +418,7 @@ class BusinessOsRepository(
                 postJournalEntry(
                     businessId = bizId,
                     date = System.currentTimeMillis(),
-                    description = "Bought ${quantity} x ${item.name}",
+                    description = "Bought ${Qty.format(quantity)} ${item.unit} of ${item.name}",
                     sourceType = JournalSourceType.PURCHASE_BILL,
                     sourceId = purchaseId,
                     side = BusinessSide.SHOP,
@@ -460,8 +460,8 @@ class BusinessOsRepository(
             )
             writeAudit(
                 bizId, ActionType.STOCK_ADJUSTED, userId,
-                details = "Adjusted ${item.name} stock to $physicalCount. Reason: $reason",
-                before = "${item.name}: ${item.stockQty}"
+                details = "Adjusted ${item.name} stock to ${Qty.format(physicalCount)}. Reason: $reason",
+                before = "${item.name}: ${Qty.format(item.stockQty)}"
             )
         }
     }
@@ -571,7 +571,7 @@ class BusinessOsRepository(
                 val dbItem = itemDao.getItemById(line.itemId, bizId)
                     ?: throw IllegalArgumentException("Item ${line.itemName} not found")
                 if (!canSellNegative && dbItem.stockQty < line.qty) {
-                    throw IllegalStateException("Insufficient stock for ${dbItem.name}. In stock: ${dbItem.stockQty}, selling: ${line.qty}")
+                    throw IllegalStateException("Insufficient stock for ${dbItem.name}. In stock: ${Qty.format(dbItem.stockQty)}, selling: ${Qty.format(line.qty)}")
                 }
             }
 
@@ -611,7 +611,7 @@ class BusinessOsRepository(
 
             // Deduct stock and write stock movements
             for (line in items) {
-                itemDao.adjustStock(line.itemId, bizId, -line.qty.toLong())
+                itemDao.adjustStock(line.itemId, bizId, -line.qty)
                 val currentItem = itemDao.getItemById(line.itemId, bizId)
                 val balanceAfter = currentItem?.stockQty ?: 0L
                 stockMovementDao.insertMovement(
@@ -619,7 +619,7 @@ class BusinessOsRepository(
                         businessId = bizId,
                         itemId = line.itemId,
                         type = StockMovementType.SALE,
-                        delta = -line.qty.toLong(),
+                        delta = -line.qty,
                         balanceAfter = balanceAfter,
                         referenceType = "SALE",
                         referenceId = saleId,
@@ -681,14 +681,14 @@ class BusinessOsRepository(
             // Restore inventory
             val saleItems = saleItemDao.getBySale(saleId)
             for (item in saleItems) {
-                itemDao.adjustStock(item.itemId, bizId, item.quantity.toLong())
+                itemDao.adjustStock(item.itemId, bizId, item.quantity)
                 val current = itemDao.getItemById(item.itemId, bizId)
                 stockMovementDao.insertMovement(
                     newMovement(
                         businessId = bizId,
                         itemId = item.itemId,
                         type = StockMovementType.VOID_SALE,
-                        delta = item.quantity.toLong(),
+                        delta = item.quantity,
                         balanceAfter = current?.stockQty ?: 0L,
                         referenceType = "SALE",
                         referenceId = saleId,
@@ -930,14 +930,14 @@ class BusinessOsRepository(
             // Restore stock for removed parts that had stock deducted
             for (p in existingParts) {
                 if (p.isStockDeducted && p.itemId != null && newParts.none { it.id == p.id }) {
-                    itemDao.adjustStock(p.itemId, bizId, p.quantity.toLong())
+                    itemDao.adjustStock(p.itemId, bizId, p.quantity)
                     val cur = itemDao.getItemById(p.itemId, bizId)
                     stockMovementDao.insertMovement(
                         newMovement(
                             businessId = bizId,
                             itemId = p.itemId,
                             type = StockMovementType.VOID_JOB,
-                            delta = p.quantity.toLong(),
+                            delta = p.quantity,
                             balanceAfter = cur?.stockQty ?: 0L,
                             referenceType = "JOB_CARD",
                             referenceId = jobCardId,
@@ -954,14 +954,14 @@ class BusinessOsRepository(
             val childParts = newParts.map { p ->
                 var stockDeducted = p.isStockDeducted
                 if (p.itemId != null && !stockDeducted) {
-                    itemDao.adjustStock(p.itemId, bizId, -p.quantity.toLong())
+                    itemDao.adjustStock(p.itemId, bizId, -p.quantity)
                     val cur = itemDao.getItemById(p.itemId, bizId)
                     stockMovementDao.insertMovement(
                         newMovement(
                             businessId = bizId,
                             itemId = p.itemId,
                             type = StockMovementType.JOB_PART,
-                            delta = -p.quantity.toLong(),
+                            delta = -p.quantity,
                             balanceAfter = cur?.stockQty ?: 0L,
                             referenceType = "JOB_CARD",
                             referenceId = jobCardId,

@@ -33,7 +33,7 @@ data class ItemEntity(
     val retailPriceCents: Long,
     val wholesalePriceCents: Long,
     val stockQty: Long = 0L,
-    val lowStockThreshold: Int = 3,
+    val lowStockThreshold: Long = 3000L,
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
@@ -41,7 +41,7 @@ data class ItemEntity(
     val retailPrice: Double get() = retailPriceCents / 100.0
     val wholesalePrice: Double get() = wholesalePriceCents / 100.0
     val costPrice: Double get() = costPriceCents / 100.0
-    val minStockLevel: Int get() = lowStockThreshold
+    val minStockLevel: Long get() = lowStockThreshold
 
     val retailMoney: Money get() = Money(retailPriceCents)
     val wholesaleMoney: Money get() = Money(wholesalePriceCents)
