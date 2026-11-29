@@ -388,6 +388,8 @@ fun CreateJobCardDialog(
     var customerName by remember { mutableStateOf("") }
     var customerPhone by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var shoeSize by remember { mutableStateOf("") }
+    var soleSize by remember { mutableStateOf("") }
     val isClientOrder = kind == JobOrderKind.CLIENT_ORDER
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -457,6 +459,28 @@ fun CreateJobCardDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                if (!isGarage) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = shoeSize,
+                            onValueChange = { shoeSize = it },
+                            label = { Text(AppLanguageManager.tr("Shoe size", "Size ya kiatu")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = fieldColors
+                        )
+                        OutlinedTextField(
+                            value = soleSize,
+                            onValueChange = { soleSize = it },
+                            label = { Text(AppLanguageManager.tr("Sole size", "Size ya soli")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = fieldColors
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -469,7 +493,15 @@ fun CreateJobCardDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(kind, reference, customerName, customerPhone, description) },
+                onClick = {
+                    val sizeLine = listOfNotNull(
+                        shoeSize.trim().ifBlank { null }?.let { AppLanguageManager.tr("Size", "Size") + " $it" },
+                        soleSize.trim().ifBlank { null }?.let { AppLanguageManager.tr("Sole", "Soli") + " $it" }
+                    ).joinToString(" · ")
+                    val fullDesc = if (isGarage || sizeLine.isEmpty()) description
+                        else if (description.isBlank()) sizeLine else sizeLine + "\n" + description
+                    onCreate(kind, reference, customerName, customerPhone, fullDesc)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent)
             ) {
                 Text(AppLanguageManager.tr("Create", "Unda"))

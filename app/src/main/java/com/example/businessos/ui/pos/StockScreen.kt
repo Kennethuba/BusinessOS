@@ -140,6 +140,7 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var low by remember { mutableStateOf("3") }
     var category by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("pcs") }
+    var sizes by remember { mutableStateOf(setOf<Int>()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val sessionNow by viewModel.session.collectAsState()
     val kind = if (sessionNow?.isGarageEnabled == true && sessionNow?.isShopEnabled != true)
@@ -175,6 +176,18 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(units) { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
                 }
+                if (kind == com.example.businessos.util.BusinessKind.STALL) {
+                    Text(tr("Sizes (optional): pick every size you stock", "Size (si lazima): chagua size zote ulizonazo"), color = TextSecondary)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items((20..47).toList()) { n ->
+                            FilterChip(selected = n in sizes, onClick = { sizes = if (n in sizes) sizes - n else sizes + n }, label = { Text("$n") })
+                        }
+                    }
+                    if (sizes.isNotEmpty()) Text(
+                        tr("One item per size will be made, each with the stock below.", "Bidhaa moja kwa kila size itaundwa, kila moja ikiwa na akiba hapa chini."),
+                        color = TextMuted
+                    )
+                }
                 NumberField(retail, { retail = it }, tr("Selling price (KES)", "Bei ya kuuza (KES)"))
                 NumberField(wholesale, { wholesale = it }, tr("Wholesale price (KES), optional", "Bei ya jumla (KES), si lazima"))
                 NumberField(cost, { cost = it }, tr("Buying price (KES), optional", "Bei ya kununua (KES), si lazima"))
@@ -185,12 +198,16 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                viewModel.addItemToInventory(
-                    name = name.trim(), retail = r!!,
-                    wholesale = if (w!! > Money.ZERO) w else r,
-                    stock = q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
-                    category = category.trim().ifBlank { null }, unit = unit
-                )
+                val names = if (sizes.isEmpty()) listOf(name.trim())
+                    else sizes.sorted().map { "${name.trim()} - ${tr("size", "size")} $it" }
+                names.forEach { n ->
+                    viewModel.addItemToInventory(
+                        name = n, retail = r!!,
+                        wholesale = if (w!! > Money.ZERO) w else r,
+                        stock = q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
+                        category = category.trim().ifBlank { null }, unit = unit
+                    )
+                }
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }
         }
