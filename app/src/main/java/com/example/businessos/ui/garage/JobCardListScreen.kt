@@ -217,6 +217,7 @@ fun JobCardListScreen(
                 items(filteredJobs, key = { it.id }) { job ->
                     JobCardRow(
                         jobCard = job,
+                        isGarage = isGarage,
                         onClick = { onNavigateToJobDetail(job.id) }
                     )
                 }
@@ -273,6 +274,7 @@ fun JobCardListScreen(
 @Composable
 fun JobCardRow(
     jobCard: JobCardEntity,
+    isGarage: Boolean = true,
     onClick: () -> Unit
 ) {
     Card(
