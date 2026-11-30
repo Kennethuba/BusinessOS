@@ -205,7 +205,7 @@ fun LayawayScreen(
                     coroutineScope.launch {
                         onCreateLayaway(name, phone, desc, total, deposit, dueDate)
                         showCreateDialog = false
-                        snackbarHostState.showSnackbar("Mauzo ya Awali yamehifadhiwa kikamilifu!")
+                        snackbarHostState.showSnackbar(AppLanguageManager.tr("Layaway saved!", "Mauzo ya Awali yamehifadhiwa kikamilifu!"))
                     }
                 }
             )
@@ -219,7 +219,7 @@ fun LayawayScreen(
                     coroutineScope.launch {
                         onRecordPayment(targetPaymentLayaway!!.id, amount, method)
                         targetPaymentLayaway = null
-                        snackbarHostState.showSnackbar("Malipo ya KSh ${amount.toInt()} yamethibitishwa!")
+                        snackbarHostState.showSnackbar(AppLanguageManager.tr("Payment of KSh ${amount.toInt()} confirmed!", "Malipo ya KSh ${amount.toInt()} yamethibitishwa!"))
                     }
                 }
             )

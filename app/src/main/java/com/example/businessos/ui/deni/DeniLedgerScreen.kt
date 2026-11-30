@@ -1,5 +1,6 @@
 package com.example.businessos.ui.deni
 
+import com.example.businessos.ui.theme.*
 import com.example.businessos.ui.util.AppLanguageManager
 import com.example.businessos.ui.components.FullScreenForm
 import com.example.businessos.data.model.Money
@@ -161,7 +162,7 @@ fun DeniLedgerScreen(
                 Box(modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(16.dp))) {
                     Card(
                         modifier = Modifier.fillMaxSize(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF281E10)),
+                        colors = CardDefaults.cardColors(containerColor = AmberAccent.copy(alpha = 0.12f)),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.6f))
                     ) {
@@ -688,7 +689,7 @@ fun DeniCustomerCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isOverdue) Color(0xFF451313) else if (diffDays <= 2) AmberAccent.copy(alpha = 0.14f) else Color(0xFF0F2E28))
+                            .background(if (isOverdue) StatusRed.copy(alpha = 0.15f) else if (diffDays <= 2) AmberAccent.copy(alpha = 0.14f) else Color(0xFF0F2E28))
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
@@ -761,7 +762,7 @@ fun DeniCustomerCard(
                     onClick = onSendWhatsAppReminder,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1B3D2F),
+                        containerColor = StatusGreen.copy(alpha = 0.15f),
                         contentColor = StatusGreen
                     ),
                     shape = RoundedCornerShape(10.dp)

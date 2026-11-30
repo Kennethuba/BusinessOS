@@ -1,5 +1,6 @@
 package com.example.businessos.ui.components
 
+import com.example.businessos.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -171,10 +172,10 @@ fun BusinessOsTopBar(
 @Composable
 fun RoleBadge(role: Role) {
     val (bgColor, textColor) = when (role) {
-        Role.OWNER -> Pair(Color(0xFF3B2800), AmberAccent)
-        Role.MANAGER -> Pair(Color(0xFF0C2E24), TealAccent)
-        Role.CASHIER -> Pair(Color(0xFF1F2B1A), StatusGreen)
-        Role.VIEWER -> Pair(DarkSurface, Color(0xFF9CA3AF))
+        Role.OWNER -> Pair(AmberAccent.copy(alpha = 0.14f), AmberAccent)
+        Role.MANAGER -> Pair(TealAccent.copy(alpha = 0.14f), TealAccent)
+        Role.CASHIER -> Pair(StatusGreen.copy(alpha = 0.14f), StatusGreen)
+        Role.VIEWER -> Pair(TagBackground, TextSecondary)
     }
 
     Surface(

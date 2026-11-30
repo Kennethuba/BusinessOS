@@ -3,6 +3,8 @@ package com.example.businessos.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,7 +59,7 @@ fun FullScreenForm(
                 // Dark strip behind the status bar so its icons stay readable
                 Spacer(
                     Modifier.fillMaxWidth()
-                        .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
                         .background(com.example.businessos.ui.theme.BurgundyDark)
                 )
                 Row(

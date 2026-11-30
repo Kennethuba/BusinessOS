@@ -1,5 +1,6 @@
 package com.example.businessos.ui.accounting
 
+import com.example.businessos.ui.util.AppLanguageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.businessos.data.local.entity.*
@@ -184,7 +185,7 @@ class AccountingViewModel(
         viewModelScope.launch {
             val res = repository.recordInvoicePayment(invoiceId, amount, paymentMethod, reference, description)
             res.onSuccess {
-                _userMessage.value = "Malipo ya ${amount.formatted} yamerekodiwa"
+                _userMessage.value = AppLanguageManager.tr("Payment of ${amount.formatted} recorded", "Malipo ya ${amount.formatted} yamerekodiwa")
                 refreshReports()
             }.onFailure {
                 _userMessage.value = "Hitilafu: ${it.localizedMessage}"

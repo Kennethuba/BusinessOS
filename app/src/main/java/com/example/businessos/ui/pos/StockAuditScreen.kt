@@ -222,8 +222,8 @@ fun StockAuditScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = when {
-                                            variance < 0L -> "Tofauti: ${Qty.format(variance)} (Pungufu)"
-                                            variance > 0L -> "Tofauti: +${Qty.format(variance)} (Ziada)"
+                                            variance < 0L -> AppLanguageManager.tr("Difference: ${Qty.format(variance)} (short)", "Tofauti: ${Qty.format(variance)} (Pungufu)")
+                                            variance > 0L -> AppLanguageManager.tr("Difference: +${Qty.format(variance)} (extra)", "Tofauti: +${Qty.format(variance)} (Ziada)")
                                             else -> "Sawa"
                                         },
                                         color = when {
@@ -278,17 +278,17 @@ fun StockAuditScreen(
                                 appendLine("*Biashara:* ${businessName ?: "My Business"}")
                                 appendLine("*Tarehe:* $dateStr")
                                 appendLine("----------------------------------------")
-                                appendLine("*Jumla ya Bidhaa:* $totalItems")
+                                appendLine(AppLanguageManager.tr("*Total items:* $totalItems", "*Jumla ya Bidhaa:* $totalItems"))
                                 appendLine("*Zilizolingana:* $balancedCount")
-                                appendLine("*Zenye Pungufu:* $shortageCount")
-                                appendLine("*Zenye Ziada:* $surplusCount")
+                                appendLine(AppLanguageManager.tr("*Short:* $shortageCount", "*Zenye Pungufu:* $shortageCount"))
+                                appendLine(AppLanguageManager.tr("*Extra:* $surplusCount", "*Zenye Ziada:* $surplusCount"))
                                 appendLine("----------------------------------------")
                                 val varied = variances.filter { it.third != 0L }
                                 if (varied.isNotEmpty()) {
                                     appendLine("*MICHANGANUO YA TOFAUTI:*")
                                     varied.forEach { (item, physical, diff) ->
-                                        val mark = if (diff < 0L) "Pungufu: ${Qty.format(diff)}" else "Ziada: +${Qty.format(diff)}"
-                                        appendLine("• ${item.name}: Mfumo=${Qty.format(item.stockQty)}, Hesabu=${Qty.format(physical)} ($mark)")
+                                        val mark = if (diff < 0L) AppLanguageManager.tr("Short: ${Qty.format(diff)}", "Pungufu: ${Qty.format(diff)}") else AppLanguageManager.tr("Extra: +${Qty.format(diff)}", "Ziada: +${Qty.format(diff)}")
+                                        appendLine("• ${item.name}: " + AppLanguageManager.tr("Book", "Mfumo") + "=${Qty.format(item.stockQty)}, " + AppLanguageManager.tr("Counted", "Hesabu") + "=${Qty.format(physical)} ($mark)")
                                     }
                                 } else {
                                     appendLine("*Hakuna tofauti yoyote. Akiba iko sawa 100%!*")
@@ -318,7 +318,7 @@ fun StockAuditScreen(
                                 onConfirmAudit(updates)
                                 isSubmitting = false
                                 auditCompleted = true
-                                snackbarHostState.showSnackbar("Ukaguzi wa akiba umethibitishwa kikamilifu!")
+                                snackbarHostState.showSnackbar(AppLanguageManager.tr("Stock count confirmed!", "Ukaguzi wa akiba umethibitishwa kikamilifu!"))
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent),

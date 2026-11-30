@@ -1,5 +1,6 @@
 package com.example.businessos.ui.audit
 
+import com.example.businessos.ui.theme.*
 import com.example.businessos.ui.util.AppLanguageManager
 import com.example.businessos.ui.theme.DarkBackground
 import com.example.businessos.ui.theme.TextPrimary
@@ -49,7 +50,7 @@ private fun AuditShieldBanner(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .padding(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF13221C)),
+        colors = CardDefaults.cardColors(containerColor = CardBackground),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
     ) {
@@ -90,7 +91,7 @@ private fun AuditShieldBanner(modifier: Modifier = Modifier) {
                 Text(
                     text = AppLanguageManager.tr("Price changes, voided sales and stock changes cannot be hidden from the owner", "Mabadiliko ya bei, kufuta mauzo au kurekebisha akiba hayawezi kufichwa kwa mmiliki"),
                     fontSize = 12.sp,
-                    color = Color(0xFF8B949E)
+                    color = TextSecondary
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.example.businessos.ui.garage
 
+import com.example.businessos.ui.theme.*
 import com.example.businessos.ui.components.FullScreenForm
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -292,7 +293,7 @@ fun JobCardRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = Color(0xFF2E2211),
+                    color = AmberAccent.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.4f))
                 ) {

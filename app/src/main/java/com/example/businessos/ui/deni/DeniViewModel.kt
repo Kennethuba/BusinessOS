@@ -1,5 +1,6 @@
 package com.example.businessos.ui.deni
 
+import com.example.businessos.ui.util.AppLanguageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.businessos.data.local.entity.CustomerEntity
@@ -84,7 +85,7 @@ class DeniViewModel(
             _errorMessage.value = null
             val result = repository.recordDeniPayment(customerId, amountPaid, paymentMethod, mpesaCode)
             result.onSuccess {
-                _successMessage.value = "Malipo ya ${amountPaid.formatted} yamehifadhiwa"
+                _successMessage.value = AppLanguageManager.tr("Payment of ${amountPaid.formatted} saved", "Malipo ya ${amountPaid.formatted} yamehifadhiwa")
             }.onFailure {
                 _errorMessage.value = it.message
             }

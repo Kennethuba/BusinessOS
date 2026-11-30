@@ -1,5 +1,6 @@
 package com.example.businessos.ui.warm
 
+import com.example.businessos.ui.util.AppLanguageManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

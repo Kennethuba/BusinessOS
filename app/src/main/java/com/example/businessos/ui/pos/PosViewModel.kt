@@ -1,5 +1,6 @@
 package com.example.businessos.ui.pos
 
+import com.example.businessos.ui.util.AppLanguageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.businessos.data.local.entity.CustomerEntity
@@ -161,7 +162,7 @@ class PosViewModel(
                 sizes = sizes
             )
             result.onSuccess {
-                _successMessage.value = "Bidhaa ${it.name} imeongezwa dukani"
+                _successMessage.value = com.example.businessos.ui.util.AppLanguageManager.tr("${it.name} added to stock", "Bidhaa ${it.name} imeongezwa dukani")
                 onItemCreated?.invoke(it)
             }.onFailure {
                 _errorMessage.value = it.message

@@ -1,5 +1,7 @@
 package com.example.businessos.ui.accounting
 
+import com.example.businessos.ui.util.displayAccountName
+import com.example.businessos.ui.util.prettyEnum
 import com.example.businessos.ui.util.AppLanguageManager
 import com.example.businessos.ui.theme.DarkBackground
 import com.example.businessos.ui.theme.TextPrimary
@@ -348,20 +350,20 @@ private fun CashbookHeroCard(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text(AppLanguageManager.tr("Money in (sales)", "Pesa zilizoingia (mauzo)"), style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                    Text(AppLanguageManager.tr("Money in (sales)", "Pesa zilizoingia (mauzo)"), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Text(
                         totalSales.formatted,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF34D399),
+                        color = StatusGreen,
                         fontSize = 16.sp
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(AppLanguageManager.tr("Expenses", "Gharama"), style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                    Text(AppLanguageManager.tr("Expenses", "Gharama"), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Text(
                         "- ${totalExpenses.formatted}",
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF87171),
+                        color = StatusRed,
                         fontSize = 16.sp
                     )
                 }
@@ -375,8 +377,8 @@ private fun CashbookHeroCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
-                        Text(AppLanguageManager.tr("Owed to you:", "Deni nje:"), fontSize = 12.sp, color = Color(0xFFFBBF24))
-                        Text(totalDeni.formatted, fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24), fontSize = 14.sp)
+                        Text(AppLanguageManager.tr("Owed to you:", "Deni nje:"), fontSize = 12.sp, color = StatusAmber)
+                        Text(totalDeni.formatted, fontWeight = FontWeight.Bold, color = StatusAmber, fontSize = 14.sp)
                     }
                 }
             }
@@ -400,7 +402,7 @@ private fun ExpenseRowItem(expense: ExpenseEntity, onDelete: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(expense.title.ifBlank { expense.category }, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
                 Text(
-                    "${expense.category} • ${expense.paymentMethod.name}",
+                    "${expense.category} • ${prettyEnum(expense.paymentMethod.name)}",
                     color = TextSecondary,
                     fontSize = 14.sp
                 )
@@ -408,13 +410,13 @@ private fun ExpenseRowItem(expense: ExpenseEntity, onDelete: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "- ${Money(expense.amountCents).formatted}",
-                    color = Color(0xFFF87171),
+                    color = StatusRed,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = AppLanguageManager.tr("Delete", "Futa"), tint = Color(0xFFF87171).copy(alpha = 0.8f))
+                    Icon(Icons.Filled.Delete, contentDescription = AppLanguageManager.tr("Delete", "Futa"), tint = StatusRed.copy(alpha = 0.8f))
                 }
             }
         }
@@ -440,7 +442,7 @@ private fun InvoicesTab(
             val totalReceivables = Money(invoices.filter { it.status != InvoiceStatus.PAID && it.status != InvoiceStatus.VOIDED }.sumOf { it.balanceDueCents })
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E281F)),
+                colors = CardDefaults.cardColors(containerColor = CardBackground),
                 border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f)),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -497,7 +499,7 @@ private fun InvoicesTab(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = invoice.status.name,
+                                        text = prettyEnum(invoice.status.name),
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -547,7 +549,7 @@ private fun SuppliersTab(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF14243B)),
+                colors = CardDefaults.cardColors(containerColor = StatusBlue.copy(alpha = 0.08f)),
                 border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.6f)),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -557,7 +559,7 @@ private fun SuppliersTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(AppLanguageManager.tr("Suppliers", "Wasambazaji"), style = MaterialTheme.typography.labelSmall, color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold)
+                        Text(AppLanguageManager.tr("Suppliers", "Wasambazaji"), style = MaterialTheme.typography.labelSmall, color = StatusBlue, fontWeight = FontWeight.Bold)
                         Text(AppLanguageManager.tr("${suppliers.size} suppliers", "Wasambazaji ${suppliers.size}"), style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.ExtraBold)
                     }
                 }
@@ -600,7 +602,7 @@ private fun SuppliersTab(
                         if (supplier.balanceCents > 0L) {
                             Text(
                                 "Deni: ${Money(supplier.balanceCents).formatted}",
-                                color = Color(0xFFF87171),
+                                color = StatusRed,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -637,11 +639,11 @@ private fun GeneralLedgerTab(
                 items(accounts, key = { it.id }) { acc ->
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("${acc.code} • ${acc.name}", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                                Text("${acc.category.name} • ${acc.subCategory.name}", color = TextSecondary, fontSize = 12.sp)
+                            Column(Modifier.weight(1f)) {
+                                Text("${acc.code} • ${displayAccountName(acc.name)}", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                                Text("${prettyEnum(acc.category.name)} • ${prettyEnum(acc.subCategory.name)}", color = TextSecondary, fontSize = 12.sp)
                             }
-                            Text(Money(acc.balanceCents).formatted, fontWeight = FontWeight.Bold, color = AmberAccent, fontSize = 14.sp)
+                            Text(Money(acc.balanceCents).formatted, fontWeight = FontWeight.Bold, color = AmberAccent, fontSize = 14.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -658,7 +660,7 @@ private fun GeneralLedgerTab(
                             Text(entry.description, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(4.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(AppLanguageManager.tr("Type: ${entry.sourceType.name}", "Aina: ${entry.sourceType.name}"), color = TextSecondary, fontSize = 12.sp)
+                                Text(AppLanguageManager.tr("Type: ${prettyEnum(entry.sourceType.name)}", "Aina: ${prettyEnum(entry.sourceType.name)}"), color = TextSecondary, fontSize = 12.sp)
                                 Text(AppLanguageManager.tr("Total: ${Money(entry.totalDebitCents).formatted}", "Jumla: ${Money(entry.totalDebitCents).formatted}"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
                             }
                         }
@@ -733,7 +735,7 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
                     Text(AppLanguageManager.tr("Income", "Mapato"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
                     pnl.revenueItems.forEach {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(it.accountName, color = TextSecondary, fontSize = 14.sp)
+                            Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
                     }
@@ -749,10 +751,10 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(AppLanguageManager.tr("Cost of goods sold", "Gharama za bidhaa zilizouzwa"), fontWeight = FontWeight.Bold, color = Color(0xFFF87171), fontSize = 14.sp)
+                    Text(AppLanguageManager.tr("Cost of goods sold", "Gharama za bidhaa zilizouzwa"), fontWeight = FontWeight.Bold, color = StatusRed, fontSize = 14.sp)
                     pnl.costOfSalesItems.forEach {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(it.accountName, color = TextSecondary, fontSize = 14.sp)
+                            Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
                     }
@@ -768,10 +770,10 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(AppLanguageManager.tr("Running costs", "Gharama za uendeshaji"), fontWeight = FontWeight.Bold, color = Color(0xFFF87171), fontSize = 14.sp)
+                    Text(AppLanguageManager.tr("Running costs", "Gharama za uendeshaji"), fontWeight = FontWeight.Bold, color = StatusRed, fontSize = 14.sp)
                     pnl.operatingExpenses.forEach {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(it.accountName, color = TextSecondary, fontSize = 14.sp)
+                            Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
                     }
@@ -812,13 +814,13 @@ private fun BalanceSheetView(bs: BalanceSheetReport?) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(AppLanguageManager.tr("What you owe and your capital", "Madeni na mtaji"), fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA), fontSize = 14.sp)
+                    Text(AppLanguageManager.tr("What you owe and your capital", "Madeni na mtaji"), fontWeight = FontWeight.Bold, color = StatusBlue, fontSize = 14.sp)
                     Text(AppLanguageManager.tr("Current debts: ${bs.totalCurrentLiabilities.formatted}", "Madeni ya sasa: ${bs.totalCurrentLiabilities.formatted}"), color = TextSecondary, fontSize = 14.sp)
                     Text(AppLanguageManager.tr("Capital and profit: ${bs.totalEquity.formatted}", "Mtaji na faida: ${bs.totalEquity.formatted}"), color = TextSecondary, fontSize = 14.sp)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)).padding(vertical = 4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(AppLanguageManager.tr("Total debts and capital:", "Jumla ya madeni na mtaji:"), fontWeight = FontWeight.Bold, color = TextPrimary)
-                        Text(bs.totalLiabilitiesAndEquity.formatted, fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA))
+                        Text(bs.totalLiabilitiesAndEquity.formatted, fontWeight = FontWeight.Bold, color = StatusBlue)
                     }
                 }
             }
@@ -853,7 +855,7 @@ private fun TrialBalanceView(tb: TrialBalanceReport?) {
                 Row {
                     Text(AppLanguageManager.tr("Debit", "Debit"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
                     Spacer(Modifier.width(30.dp))
-                    Text(AppLanguageManager.tr("Credit", "Credit"), fontWeight = FontWeight.Bold, color = Color(0xFF60A5FA), fontSize = 14.sp)
+                    Text(AppLanguageManager.tr("Credit", "Credit"), fontWeight = FontWeight.Bold, color = StatusBlue, fontSize = 14.sp)
                 }
             }
         }
@@ -861,7 +863,7 @@ private fun TrialBalanceView(tb: TrialBalanceReport?) {
         items(tb.items) { item ->
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                 Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${item.accountCode} ${item.accountName}", color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("${item.accountCode} ${displayAccountName(item.accountName)}", color = TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Row {
                         Text(if (item.debit > Money.ZERO) item.debit.formatted else "-", color = TextSecondary, fontSize = 14.sp)
                         Spacer(Modifier.width(16.dp))
@@ -958,7 +960,7 @@ private fun DailyCashUpTab(
                     Text(
                         text = AppLanguageManager.tr("Close the day", "Funga siku"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF60A5FA),
+                        color = StatusBlue,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
                     )
@@ -966,7 +968,7 @@ private fun DailyCashUpTab(
                     Text(
                         text = AppLanguageManager.tr("Compare the cash in your drawer and your M-Pesa balance with today's sales.", "Linganisha pesa taslimu kwenye droo na salio la M-Pesa na mauzo ya leo."),
                         fontSize = 14.sp,
-                        color = Color(0xFF8B949E)
+                        color = TextSecondary
                     )
                 }
             }
@@ -974,25 +976,25 @@ private fun DailyCashUpTab(
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1F26)),
+                colors = CardDefaults.cardColors(containerColor = CardBackground),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF2E3440)),
+                border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(AppLanguageManager.tr("1. Today in the app", "1. Hali ya leo kwenye programu"), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 15.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("Cash sales:", "Mauzo ya taslimu:"), color = Color(0xFF8B949E), fontSize = 14.sp)
+                        Text(AppLanguageManager.tr("Cash sales:", "Mauzo ya taslimu:"), color = TextSecondary, fontSize = 14.sp)
                         Text(expectedCashSales.formatted, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("Cash spent:", "Matumizi ya taslimu:"), color = Color(0xFFF87171), fontSize = 14.sp)
-                        Text("- ${cashExpenses.formatted}", color = Color(0xFFF87171), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(AppLanguageManager.tr("Cash spent:", "Matumizi ya taslimu:"), color = StatusRed, fontSize = 14.sp)
+                        Text("- ${cashExpenses.formatted}", color = StatusRed, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF30363D)))
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(CardBorder))
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(AppLanguageManager.tr("Cash that should be in the drawer:", "Pesa inayotakiwa drooni:"), color = AmberAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -1009,9 +1011,9 @@ private fun DailyCashUpTab(
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1F26)),
+                colors = CardDefaults.cardColors(containerColor = CardBackground),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF2E3440)),
+                border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -1046,7 +1048,7 @@ private fun DailyCashUpTab(
 
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isBalanced) Color(0xFF0F2E22) else if (isShortage) Color(0xFF3B1515) else Color(0xFF362812)
+                        containerColor = if (isBalanced) StatusGreen.copy(alpha = 0.12f) else if (isShortage) StatusRed.copy(alpha = 0.10f) else AmberAccent.copy(alpha = 0.12f)
                     ),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, if (isBalanced) StatusGreen else if (isShortage) StatusRed else AmberAccent),

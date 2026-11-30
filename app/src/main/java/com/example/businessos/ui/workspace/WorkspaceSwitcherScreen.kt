@@ -1,5 +1,6 @@
 package com.example.businessos.ui.workspace
 
+import com.example.businessos.ui.theme.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -105,12 +106,12 @@ fun WorkspaceSwitcherScreen(
             if (errorMessage != null) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF3B1515)),
+                        colors = CardDefaults.cardColors(containerColor = StatusRed.copy(alpha = 0.10f)),
                         border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(errorMessage ?: "", color = Color(0xFFFFB4B4), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(errorMessage ?: "", color = StatusRed, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             TextButton(onClick = { viewModel.clearError() }) { Text(AppLanguageManager.tr("Dismiss", "Funga"), color = Color.White) }
                         }
                     }

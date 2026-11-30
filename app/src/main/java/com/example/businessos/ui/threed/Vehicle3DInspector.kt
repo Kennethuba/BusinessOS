@@ -123,7 +123,7 @@ fun Vehicle3DInspector(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Ukaguzi wa Sehemu za Gari",
+                            text = AppLanguageManager.tr("Vehicle parts inspection", "Ukaguzi wa Sehemu za Gari"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary

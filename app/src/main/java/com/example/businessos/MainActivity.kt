@@ -1,5 +1,6 @@
 package com.example.businessos
 
+import com.example.businessos.ui.util.AppLanguageManager
 import androidx.compose.foundation.layout.systemBarsPadding
 import android.os.Bundle
 import androidx.activity.ComponentActivity

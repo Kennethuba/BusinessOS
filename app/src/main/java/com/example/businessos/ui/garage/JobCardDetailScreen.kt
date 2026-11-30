@@ -1,5 +1,6 @@
 package com.example.businessos.ui.garage
 
+import com.example.businessos.ui.theme.*
 import com.example.businessos.ui.util.AppLanguageManager
 import com.example.businessos.ui.components.FullScreenForm
 import androidx.compose.foundation.BorderStroke
@@ -240,7 +241,7 @@ fun JobCardDetailScreen(
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF133426)),
+                            colors = CardDefaults.cardColors(containerColor = StatusGreen.copy(alpha = 0.12f)),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.6f))
                         ) {

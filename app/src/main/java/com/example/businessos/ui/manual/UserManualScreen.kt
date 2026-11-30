@@ -1,5 +1,6 @@
 package com.example.businessos.ui.manual
 
+import com.example.businessos.ui.theme.*
 import com.example.businessos.ui.theme.DarkSurfaceElevated
 import com.example.businessos.ui.util.AppLanguageManager
 import com.example.businessos.ui.theme.DarkBackground
@@ -166,7 +167,7 @@ private fun ManualHeaderCard() {
                     Text(
                         text = AppLanguageManager.tr("How to use the app, step by step", "Jinsi ya kutumia programu, hatua kwa hatua"),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF94A3B8)
+                        color = TextSecondary
                     )
                 }
             }
