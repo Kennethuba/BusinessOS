@@ -197,7 +197,7 @@ class AccountingViewModel(
         viewModelScope.launch {
             val res = repository.createSupplier(name, phone, email)
             res.onSuccess {
-                _userMessage.value = "Msambazaji ${it.name} ameongezwa"
+                _userMessage.value = AppLanguageManager.tr("Supplier ${it.name} added", "Msambazaji ${it.name} ameongezwa")
             }.onFailure {
                 _userMessage.value = "Hitilafu: ${it.localizedMessage}"
             }

@@ -161,7 +161,7 @@ fun LayawayScreen(
                 ) {
                     Text(
                         text = if (selectedTab == 0) AppLanguageManager.tr("No layaway in progress.\nTap + to add one.", "Hakuna awali inayoendelea.\nBonyeza + kuongeza.")
-                        else "Hakuna mauzo yaliyokamilika bado.",
+                        else AppLanguageManager.tr("No completed sales yet.", "Hakuna mauzo yaliyokamilika bado."),
                         color = TextSecondary,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         fontSize = 14.sp

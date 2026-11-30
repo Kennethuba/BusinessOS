@@ -285,16 +285,16 @@ fun StockAuditScreen(
                                 appendLine("----------------------------------------")
                                 val varied = variances.filter { it.third != 0L }
                                 if (varied.isNotEmpty()) {
-                                    appendLine("*MICHANGANUO YA TOFAUTI:*")
+                                    appendLine(AppLanguageManager.tr("*DIFFERENCES:*", "*MICHANGANUO YA TOFAUTI:*"))
                                     varied.forEach { (item, physical, diff) ->
                                         val mark = if (diff < 0L) AppLanguageManager.tr("Short: ${Qty.format(diff)}", "Pungufu: ${Qty.format(diff)}") else AppLanguageManager.tr("Extra: +${Qty.format(diff)}", "Ziada: +${Qty.format(diff)}")
                                         appendLine("• ${item.name}: " + AppLanguageManager.tr("Book", "Mfumo") + "=${Qty.format(item.stockQty)}, " + AppLanguageManager.tr("Counted", "Hesabu") + "=${Qty.format(physical)} ($mark)")
                                     }
                                 } else {
-                                    appendLine("*Hakuna tofauti yoyote. Akiba iko sawa 100%!*")
+                                    appendLine(AppLanguageManager.tr("*No differences. Stock is 100% correct!*", "*Hakuna tofauti yoyote. Akiba iko sawa 100%!*"))
                                 }
                                 appendLine("----------------------------------------")
-                                appendLine("_Imetolewa na BusinessOS_")
+                                appendLine(AppLanguageManager.tr("_Sent from BusinessOS_", "_Imetolewa na BusinessOS_"))
                             }
                             WhatsAppHelper.shareGeneralText(context, message)
                         },
