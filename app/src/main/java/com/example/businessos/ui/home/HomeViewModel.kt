@@ -50,6 +50,8 @@ class HomeViewModel(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
+    fun notify(text: String) { _message.value = text }
+
     fun clearMessage() {
         _message.value = null
     }

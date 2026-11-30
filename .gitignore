@@ -61,3 +61,6 @@ captures/
 
 # Signing config
 signing.properties
+
+# Shared debug key used for sideloaded test builds (not a release key)
+!app/debug-shared.keystore

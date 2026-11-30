@@ -235,6 +235,15 @@ fun AppShell(
     val ordersLabel = if (isGarage) AppLanguageManager.tr("Job orders", "Kazi za wateja") else AppLanguageManager.tr("Orders", "Oda")
     val newOrderLabel = if (isGarage) AppLanguageManager.tr("New job order", "Kazi mpya") else AppLanguageManager.tr("New order", "Oda mpya")
     val companyName = business?.name ?: session?.activeBusinessName ?: ""
+    var showUpdate by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showUpdate) com.example.businessos.ui.components.UpdateForm(onClose = { showUpdate = false })
+    // Quietly look for a newer build once per launch and tell the owner where to find it.
+    LaunchedEffect(Unit) {
+        val latest = com.example.businessos.util.AppUpdater.latest()
+        if (latest != null && latest.versionCode > com.example.businessos.util.AppUpdater.installedVersion(context)) {
+            viewModel.notify(AppLanguageManager.tr("A new version is ready. Open More > App update.", "Toleo jipya liko tayari. Fungua Zaidi > Sasisho la programu."))
+        }
+    }
     var showColours by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showColours) {
         FullScreenForm(
@@ -674,6 +683,11 @@ fun AppShell(
                                 if (ThemeManager.isDarkMode.value) AppLanguageManager.tr("Dark", "Giza") else AppLanguageManager.tr("Light", "Mwanga"),
                                 if (ThemeManager.isDarkMode.value) Icons.Default.DarkMode else Icons.Default.LightMode
                             ) { ThemeManager.toggleTheme(context) })
+                            add(Entry(
+                                AppLanguageManager.tr("App update", "Sasisho la programu"),
+                                AppLanguageManager.tr("Version", "Toleo") + " " + com.example.businessos.util.AppUpdater.installedName(context),
+                                Icons.Default.CloudUpload
+                            ) { showUpdate = true })
                             add(Entry(AppLanguageManager.tr("User guide", "Mwongozo"), AppLanguageManager.tr("How to use the app", "Jinsi ya kutumia"), Icons.Default.MenuBook, onNavigateToManual))
                         }
                     )

@@ -16,8 +16,10 @@ android {
         applicationId = "com.example.businessos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI sets GITHUB_RUN_NUMBER, so every build is newer than the one before and phones accept it as an update.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -31,6 +33,13 @@ android {
     }
 
     signingConfigs {
+        // One fixed key for debug builds, so a new APK installs over the old one and keeps your data.
+        getByName("debug") {
+            storeFile = file("debug-shared.keystore")
+            storePassword = "android"
+            keyAlias = "businessos-debug"
+            keyPassword = "android"
+        }
         val keystorePath = System.getenv("BUSINESSOS_KEYSTORE")
         if (keystorePath != null) {
             create("release") {
