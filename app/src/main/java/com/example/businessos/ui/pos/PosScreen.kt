@@ -132,6 +132,20 @@ fun PosScreen(
         else items.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
+    val sizesByItem by viewModel.itemSizes.collectAsState()
+    var sizePickItem by remember { mutableStateOf<ItemEntity?>(null) }
+    fun tapItem(item: ItemEntity) {
+        if (sizesByItem[item.id].isNullOrEmpty()) viewModel.addToCart(item) else sizePickItem = item
+    }
+    sizePickItem?.let { picked ->
+        SizePickerForm(
+            item = picked,
+            sizes = sizesByItem[picked.id].orEmpty(),
+            onAdd = { size, qty -> viewModel.addToCart(picked, size, qty); sizePickItem = null },
+            onDismiss = { sizePickItem = null }
+        )
+    }
+
     val totalAmount = Money(cart.sumOf { it.subtotal.cents })
     val totalQty = Qty.format(cart.sumOf { it.qty })
 
@@ -353,11 +367,10 @@ fun PosScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredItems, key = { it.id }) { item ->
-                        val inCart = cart.find { it.item.id == item.id }
                         PosItemGridCard(
                             item = item,
-                            inCartQty = inCart?.qty ?: 0L,
-                            onAddToCart = { viewModel.addToCart(item) }
+                            inCartQty = cart.filter { it.item.id == item.id }.sumOf { it.qty },
+                            onAddToCart = { tapItem(item) }
                         )
                     }
                 }
@@ -369,11 +382,10 @@ fun PosScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredItems, key = { it.id }) { item ->
-                        val inCart = cart.find { it.item.id == item.id }
                         PosItemRow(
                             item = item,
-                            inCartQty = inCart?.qty ?: 0L,
-                            onAddToCart = { viewModel.addToCart(item) }
+                            inCartQty = cart.filter { it.item.id == item.id }.sumOf { it.qty },
+                            onAddToCart = { tapItem(item) }
                         )
                     }
                 }
@@ -414,7 +426,7 @@ fun PosScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = totalAmount.formatCompact(),
+                                    text = totalAmount.format(),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = TextPrimary,
                                     fontWeight = FontWeight.Bold
@@ -725,7 +737,7 @@ fun CartSheetContent(
             modifier = Modifier.weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(cart, key = { it.item.id }) { cartItem ->
+            items(cart, key = { it.key }) { cartItem ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
@@ -739,13 +751,13 @@ fun CartSheetContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = cartItem.item.name,
+                                text = cartItem.displayName,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = cartItem.subtotal.formatCompact(),
+                                text = cartItem.subtotal.format(),
                                 fontWeight = FontWeight.Bold,
                                 color = AmberAccent,
                                 fontSize = 15.sp
@@ -762,10 +774,10 @@ fun CartSheetContent(
                             Surface(
                                 color = if (cartItem.priceType == PriceType.RETAIL) StatusGreen.copy(alpha = 0.14f) else AmberAccent.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.clickable { onTogglePriceType(cartItem.item.id) }
+                                modifier = Modifier.clickable { onTogglePriceType(cartItem.key) }
                             ) {
                                 Text(
-                                    text = if (cartItem.priceType == PriceType.RETAIL) AppLanguageManager.tr("Retail @ ${cartItem.unitPrice.formatCompact()}", "Rejareja @ ${cartItem.unitPrice.formatCompact()}") else AppLanguageManager.tr("Wholesale @ ${cartItem.unitPrice.formatCompact()}", "Jumla @ ${cartItem.unitPrice.formatCompact()}"),
+                                    text = if (cartItem.priceType == PriceType.RETAIL) AppLanguageManager.tr("Retail @ ${cartItem.unitPrice.format()}", "Rejareja @ ${cartItem.unitPrice.format()}") else AppLanguageManager.tr("Wholesale @ ${cartItem.unitPrice.format()}", "Jumla @ ${cartItem.unitPrice.format()}"),
                                     color = if (cartItem.priceType == PriceType.RETAIL) StatusGreen else AmberAccent,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -775,15 +787,15 @@ fun CartSheetContent(
 
                             if (role != Role.CASHIER) {
                                 IconButton(onClick = {
-                                    overrideTargetId = cartItem.item.id
-                                    overridePriceInput = cartItem.unitPrice.toString()
+                                    overrideTargetId = cartItem.key
+                                    overridePriceInput = cartItem.unitPrice.toFormattedDouble()
                                 }) {
                                     Icon(Icons.Default.Edit, contentDescription = AppLanguageManager.tr("Override", "Badilisha bei"), tint = TextMuted, modifier = Modifier.size(16.dp))
                                 }
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onQtyDelta(cartItem.item.id, -Qty.ONE) }) {
+                                IconButton(onClick = { onQtyDelta(cartItem.key, -Qty.ONE) }) {
                                     Icon(Icons.Default.Remove, contentDescription = AppLanguageManager.tr("Minus", "Punguza"), tint = TextPrimary, modifier = Modifier.size(18.dp))
                                 }
                                 Text(
@@ -792,12 +804,12 @@ fun CartSheetContent(
                                     color = TextPrimary,
                                     modifier = Modifier
                                         .clickable {
-                                            qtyTargetId = cartItem.item.id
+                                            qtyTargetId = cartItem.key
                                             qtyInput = Qty.format(cartItem.qty)
                                         }
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 )
-                                IconButton(onClick = { onQtyDelta(cartItem.item.id, Qty.ONE) }) {
+                                IconButton(onClick = { onQtyDelta(cartItem.key, Qty.ONE) }) {
                                     Icon(Icons.Default.Add, contentDescription = AppLanguageManager.tr("Plus", "Ongeza"), tint = AmberAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -917,7 +929,7 @@ fun CheckoutDialog(
         containerColor = DarkSurface,
         title = {
             Text(
-                text = AppLanguageManager.tr("Pay: ${totalAmount.formatCompact()}", "Lipa: ${totalAmount.formatCompact()}"),
+                text = AppLanguageManager.tr("Pay: ${totalAmount.format()}", "Lipa: ${totalAmount.format()}"),
                 style = MaterialTheme.typography.titleLarge,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold
@@ -929,12 +941,12 @@ fun CheckoutDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xFF18221D)),
+                            .background(com.example.businessos.ui.theme.TanBanner),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(AppLanguageManager.tr("Amount to pay", "Kiasi cha kulipa"), style = MaterialTheme.typography.labelSmall, color = TealAccent)
-                            Text(totalAmount.formatCompact(), style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                            Text(totalAmount.format(), style = MaterialTheme.typography.headlineMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -991,7 +1003,7 @@ fun CheckoutDialog(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Surface(
-                        color = Color(0xFF132B20),
+                        color = StatusGreen.copy(alpha = 0.10f),
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()

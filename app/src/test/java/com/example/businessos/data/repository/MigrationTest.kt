@@ -53,4 +53,47 @@ class MigrationTest {
         assertEquals(2000L, long(db, "SELECT quantity FROM job_parts"))
         db.close()
     }
+
+    /** Columns, foreign keys and indexes of a table, so two databases can be compared. */
+    private fun shape(db: SupportSQLiteDatabase, table: String): List<String> {
+        val out = mutableListOf<String>()
+        db.query("PRAGMA table_info(`$table`)").use { c ->
+            while (c.moveToNext()) out += "col ${c.getString(1)} ${c.getString(2)} notnull=${c.getInt(3)} pk=${c.getInt(5)}"
+        }
+        db.query("PRAGMA foreign_key_list(`$table`)").use { c ->
+            while (c.moveToNext()) out += "fk ${c.getString(2)} ${c.getString(3)}->${c.getString(4)} del=${c.getString(6)}"
+        }
+        db.query("PRAGMA index_list(`$table`)").use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1)
+                val cols = mutableListOf<String>()
+                db.query("PRAGMA index_info(`$name`)").use { i -> while (i.moveToNext()) cols += i.getString(2) }
+                out += "idx $name unique=${c.getInt(2)} ${cols.joinToString(",")}"
+            }
+        }
+        return out.sorted()
+    }
+
+    @Test
+    fun v2ToV3BuildsTheSameTablesRoomExpects() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        // What Room creates for the newest version...
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        // ...versus an old-shaped database upgraded with our migration.
+        val db = openScratch()
+        db.execSQL("CREATE TABLE items(id TEXT NOT NULL PRIMARY KEY)")
+        db.execSQL("CREATE TABLE stock_movements(id TEXT NOT NULL PRIMARY KEY)")
+        db.execSQL("CREATE TABLE sale_items(id TEXT NOT NULL PRIMARY KEY)")
+        AppDatabase.MIGRATION_2_3.migrate(db)
+
+        assertEquals(shape(roomDb, "item_sizes"), shape(db, "item_sizes"))
+        val sizeCols = { d: SupportSQLiteDatabase, t: String ->
+            shape(d, t).filter { it.startsWith("col sizeLabel") }
+        }
+        assertEquals(sizeCols(roomDb, "stock_movements"), sizeCols(db, "stock_movements"))
+        assertEquals(sizeCols(roomDb, "sale_items"), sizeCols(db, "sale_items"))
+        db.close()
+        room.close()
+    }
 }

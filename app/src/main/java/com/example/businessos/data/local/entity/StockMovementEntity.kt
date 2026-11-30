@@ -41,5 +41,6 @@ data class StockMovementEntity(
     val referenceId: String,
     val notes: String = "",
     val createdByUserId: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sizeLabel: String? = null
 )

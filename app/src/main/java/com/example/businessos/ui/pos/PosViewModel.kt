@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -25,10 +26,17 @@ data class CartItem(
     val item: ItemEntity,
     var qty: Long = Qty.ONE,
     var priceType: PriceType = PriceType.RETAIL,
-    var customPrice: Money? = null
+    var customPrice: Money? = null,
+    val sizeLabel: String? = null,
+    val sizePriceCents: Long? = null
 ) {
+    /** The same item in two sizes is two cart lines, so the line is identified by item and size. */
+    val key: String get() = item.id + "|" + (sizeLabel ?: "")
+    val displayName: String get() = if (sizeLabel == null) item.name else "${item.name} (${sizeLabel})"
+
     val unitPrice: Money
-        get() = customPrice ?: if (priceType == PriceType.RETAIL) Money(item.retailPriceCents) else Money(item.wholesalePriceCents)
+        get() = customPrice
+            ?: if (priceType == PriceType.RETAIL) Money(sizePriceCents ?: item.retailPriceCents) else Money(item.wholesalePriceCents)
 
     val subtotal: Money
         get() = unitPrice.timesQty(qty)
@@ -43,6 +51,11 @@ class PosViewModel(
 
     val items: StateFlow<List<ItemEntity>> = repository.observeItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Sizes of every item, grouped by item id. */
+    val itemSizes: StateFlow<Map<String, List<com.example.businessos.data.local.entity.ItemSizeEntity>>> = repository.observeItemSizes()
+        .map { list -> list.groupBy { it.itemId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val customers: StateFlow<List<CustomerEntity>> = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -63,23 +76,24 @@ class PosViewModel(
         _searchQuery.value = query
     }
 
-    fun addToCart(item: ItemEntity) {
+    fun addToCart(item: ItemEntity, size: com.example.businessos.data.local.entity.ItemSizeEntity? = null, qty: Long = Qty.ONE) {
         val currentList = _cart.value.toMutableList()
-        val existingIndex = currentList.indexOfFirst { it.item.id == item.id }
+        val label = size?.label
+        val existingIndex = currentList.indexOfFirst { it.item.id == item.id && it.sizeLabel == label }
         if (existingIndex >= 0) {
             val existing = currentList[existingIndex]
-            currentList[existingIndex] = existing.copy(qty = existing.qty + Qty.ONE)
+            currentList[existingIndex] = existing.copy(qty = existing.qty + qty)
         } else {
-            currentList.add(CartItem(item = item, qty = Qty.ONE))
+            currentList.add(CartItem(item = item, qty = qty, sizeLabel = label, sizePriceCents = size?.priceCents))
         }
         _cart.value = currentList
     }
 
-    fun setCartQty(itemId: String, milli: Long) = updateCartQty(itemId, milli - (_cart.value.firstOrNull { it.item.id == itemId }?.qty ?: milli))
+    fun setCartQty(itemId: String, milli: Long) = updateCartQty(itemId, milli - (_cart.value.firstOrNull { it.key == itemId }?.qty ?: milli))
 
     fun updateCartQty(itemId: String, delta: Long) {
         val currentList = _cart.value.toMutableList()
-        val index = currentList.indexOfFirst { it.item.id == itemId }
+        val index = currentList.indexOfFirst { it.key == itemId }
         if (index >= 0) {
             val current = currentList[index]
             val newQty = current.qty + delta
@@ -94,7 +108,7 @@ class PosViewModel(
 
     fun togglePriceType(itemId: String) {
         val currentList = _cart.value.toMutableList()
-        val index = currentList.indexOfFirst { it.item.id == itemId }
+        val index = currentList.indexOfFirst { it.key == itemId }
         if (index >= 0) {
             val current = currentList[index]
             val nextType = if (current.priceType == PriceType.RETAIL) PriceType.WHOLESALE else PriceType.RETAIL
@@ -110,7 +124,7 @@ class PosViewModel(
             return
         }
         val currentList = _cart.value.toMutableList()
-        val index = currentList.indexOfFirst { it.item.id == itemId }
+        val index = currentList.indexOfFirst { it.key == itemId }
         if (index >= 0) {
             currentList[index] = currentList[index].copy(customPrice = newPrice)
             _cart.value = currentList
@@ -130,6 +144,7 @@ class PosViewModel(
         cost: Money = Money.ZERO,
         category: String? = null,
         unit: String = "pcs",
+        sizes: List<com.example.businessos.data.model.SizeSpec> = emptyList(),
         onItemCreated: ((ItemEntity) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -142,7 +157,8 @@ class PosViewModel(
                 lowStockThreshold = minStockLevel,
                 costPrice = cost,
                 category = category,
-                unit = unit
+                unit = unit,
+                sizes = sizes
             )
             result.onSuccess {
                 _successMessage.value = "Bidhaa ${it.name} imeongezwa dukani"
@@ -167,11 +183,12 @@ class PosViewModel(
         val lineItems = _cart.value.map {
             SaleLineItem(
                 itemId = it.item.id,
-                itemName = it.item.name,
+                itemName = it.displayName,
                 qty = it.qty,
                 unitPrice = it.unitPrice,
                 costPrice = Money(it.item.costPriceCents),
-                priceType = it.priceType
+                priceType = it.priceType,
+                sizeLabel = it.sizeLabel
             )
         }
 
@@ -194,10 +211,10 @@ class PosViewModel(
         }
     }
 
-    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, onDone: () -> Unit) {
+    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, sizeLabel: String? = null, onDone: () -> Unit) {
         viewModelScope.launch {
             _errorMessage.value = null
-            repository.receiveStock(itemId, qty, unitCost, method)
+            repository.receiveStock(itemId, qty, unitCost, method, sizeLabel = sizeLabel)
                 .onSuccess { _successMessage.value = "Stock added"; onDone() }
                 .onFailure { _errorMessage.value = it.message }
         }
@@ -208,7 +225,7 @@ class PosViewModel(
         _successMessage.value = null
     }
 
-    suspend fun updateStockItemCount(itemId: String, physicalCount: Long) {
-        repository.updateStockItemCount(itemId, physicalCount, "Ukaguzi wa akiba (Stock Take)")
+    suspend fun updateStockItemCount(itemId: String, physicalCount: Long, sizeLabel: String? = null) {
+        repository.updateStockItemCount(itemId, physicalCount, "Ukaguzi wa akiba (Stock Take)", sizeLabel)
     }
 }

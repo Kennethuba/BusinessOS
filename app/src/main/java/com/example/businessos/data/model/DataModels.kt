@@ -26,7 +26,8 @@ data class SaleLineItem(
     val qty: Long,
     val unitPrice: Money,
     val costPrice: Money = Money.ZERO,
-    val priceType: PriceType = PriceType.RETAIL
+    val priceType: PriceType = PriceType.RETAIL,
+    val sizeLabel: String? = null
 ) {
     val subtotal: Money get() = unitPrice.timesQty(qty)
 }

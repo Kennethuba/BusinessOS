@@ -281,7 +281,14 @@ fun NavGraph(
         // Module: Stock Take / Audit
         composable(Screen.StockAudit.route) {
             val posViewModel: PosViewModel = viewModel(factory = viewModelFactory)
-            val items by posViewModel.items.collectAsState()
+            val realItems by posViewModel.items.collectAsState()
+            val sizesByItem by posViewModel.itemSizes.collectAsState()
+            // A sized item is counted one size at a time: each size becomes its own row (id = item|size).
+            val items = realItems.flatMap { it0 ->
+                val sizes = sizesByItem[it0.id].orEmpty()
+                if (sizes.isEmpty()) listOf(it0)
+                else sizes.map { sz -> it0.copy(id = it0.id + "|" + sz.label, name = it0.name + " (size " + sz.label + ")", stockQty = sz.stockQty) }
+            }
             com.example.businessos.ui.pos.StockAuditScreen(
                 items = items,
                 businessName = session?.activeBusinessName,
@@ -290,7 +297,8 @@ fun NavGraph(
                 onConfirmAudit = { updates ->
                     updates.forEach { (item, physical) ->
                         if (physical != item.stockQty) {
-                            posViewModel.updateStockItemCount(item.id, physical)
+                            val parts = item.id.split("|", limit = 2)
+                            posViewModel.updateStockItemCount(parts[0], physical, parts.getOrNull(1))
                         }
                     }
                 }

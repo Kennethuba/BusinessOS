@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import com.example.businessos.data.local.entity.ItemEntity
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.Qty
+import com.example.businessos.data.model.SizeSpec
+import com.example.businessos.data.local.entity.ItemSizeEntity
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.ui.components.FullScreenForm
 import com.example.businessos.ui.theme.DarkBackground
@@ -64,6 +66,7 @@ private fun money(text: String): Money? {
 @Composable
 fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () -> Unit) {
     val items by viewModel.items.collectAsState()
+    val sizesByItem by viewModel.itemSizes.collectAsState()
     val error by viewModel.errorMessage.collectAsState()
     val ok by viewModel.successMessage.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
@@ -113,6 +116,7 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                         Column(Modifier.weight(1f)) {
                             Text(item.name, color = TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
                             Text("${tr("Price", "Bei")} ${Money(item.retailPriceCents).formatted}", color = TextSecondary)
+                            sizesByItem[item.id]?.takeIf { it.isNotEmpty() }?.let { Text(sizeSummary(it), color = TextMuted, style = MaterialTheme.typography.bodySmall) }
                         }
                         Column {
                             val low = item.stockQty <= item.lowStockThreshold
@@ -127,7 +131,7 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     }
 
     if (showAdd) AddItemForm(viewModel) { showAdd = false }
-    buying?.let { BuyStockForm(it, viewModel) { buying = null } }
+    buying?.let { BuyStockForm(it, sizesByItem[it.id].orEmpty(), viewModel) { buying = null } }
 }
 
 @Composable
@@ -140,7 +144,8 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var low by remember { mutableStateOf("3") }
     var category by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("pcs") }
-    var sizes by remember { mutableStateOf(setOf<Int>()) }
+    var hasSizes by remember { mutableStateOf(false) }
+    var sizeRows by remember { mutableStateOf(listOf<SizeRow>()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val sessionNow by viewModel.session.collectAsState()
     val kind = if (sessionNow?.isGarageEnabled == true && sessionNow?.isShopEnabled != true)
@@ -160,7 +165,10 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
         listOf("pcs", "pair", "sq ft", "ft", "roll", "kg", "litre") else listOf("pcs", "pair", "set", "litre", "kg", "metre")
     val r = money(retail); val w = money(wholesale); val c = money(cost)
     val q = if (qty.isBlank()) 0L else Qty.parse(qty)
-    val valid = name.isNotBlank() && r != null && r > Money.ZERO && w != null && c != null && q != null && q >= 0
+    val sizesOk = !hasSizes || (sizeRows.isNotEmpty() && sizeRows.all {
+        (it.qty.isBlank() || Qty.parse(it.qty) != null) && (it.price.isBlank() || money(it.price) != null)
+    })
+    val valid = name.isNotBlank() && r != null && r > Money.ZERO && w != null && c != null && (hasSizes || (q != null && q >= 0)) && sizesOk
 
     FullScreenForm(
         onDismissRequest = onClose,
@@ -177,37 +185,29 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                     items(units) { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
                 }
                 if (kind == com.example.businessos.util.BusinessKind.STALL) {
-                    Text(tr("Sizes (optional): pick every size you stock", "Size (si lazima): chagua size zote ulizonazo"), color = TextSecondary)
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items((20..47).toList()) { n ->
-                            FilterChip(selected = n in sizes, onClick = { sizes = if (n in sizes) sizes - n else sizes + n }, label = { Text("$n") })
-                        }
-                    }
-                    if (sizes.isNotEmpty()) Text(
-                        tr("One item per size will be made, each with the stock below.", "Bidhaa moja kwa kila size itaundwa, kila moja ikiwa na akiba hapa chini."),
-                        color = TextMuted
+                    FilterChip(
+                        selected = hasSizes, onClick = { hasSizes = !hasSizes },
+                        label = { Text(tr("This item comes in sizes", "Bidhaa hii ina size")) }
                     )
                 }
                 NumberField(retail, { retail = it }, tr("Selling price (KES)", "Bei ya kuuza (KES)"))
                 NumberField(wholesale, { wholesale = it }, tr("Wholesale price (KES), optional", "Bei ya jumla (KES), si lazima"))
                 NumberField(cost, { cost = it }, tr("Buying price (KES), optional", "Bei ya kununua (KES), si lazima"))
-                NumberField(qty, { qty = it }, tr("Stock you have now (decimals ok, e.g. 12.5)", "Akiba uliyonayo sasa (desimali sawa, mf. 12.5)"))
+                if (hasSizes) SizesEditor(sizeRows) { sizeRows = it }
+                else NumberField(qty, { qty = it }, tr("Stock you have now (decimals ok, e.g. 12.5)", "Akiba uliyonayo sasa (desimali sawa, mf. 12.5)"))
                 NumberField(low, { low = it }, tr("Warn me when stock is at or below", "Nionye akiba ikiwa chini ya"))
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                val names = if (sizes.isEmpty()) listOf(name.trim())
-                    else sizes.sorted().map { "${name.trim()} - ${tr("size", "size")} $it" }
-                names.forEach { n ->
-                    viewModel.addItemToInventory(
-                        name = n, retail = r!!,
-                        wholesale = if (w!! > Money.ZERO) w else r,
-                        stock = q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
-                        category = category.trim().ifBlank { null }, unit = unit
-                    )
-                }
+                viewModel.addItemToInventory(
+                    name = name.trim(), retail = r!!,
+                    wholesale = if (w!! > Money.ZERO) w else r,
+                    stock = if (hasSizes) 0L else q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
+                    category = category.trim().ifBlank { null }, unit = unit,
+                    sizes = if (hasSizes) sizeRows.map { SizeSpec(it.label, Qty.parse(it.qty) ?: 0L, if (it.price.isBlank()) null else money(it.price)?.cents) } else emptyList()
+                )
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }
         }
@@ -215,9 +215,11 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun BuyStockForm(item: ItemEntity, viewModel: PosViewModel, onClose: () -> Unit) {
+private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewModel: PosViewModel, onClose: () -> Unit) {
     var qty by remember { mutableStateOf("") }
-    var cost by remember { mutableStateOf(Money(item.costPriceCents).let { if (it > Money.ZERO) (it.cents / 100.0).toString().removeSuffix(".0") else "" }) }
+    var pickedSize by remember { mutableStateOf<String?>(null) }
+    var newSize by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf(Money(item.costPriceCents).let { if (it > Money.ZERO) it.toFormattedDouble() else "" }) }
     var method by remember { mutableStateOf(PaymentMethod.CASH) }
     val q = Qty.parse(qty)
     val c = money(cost)
@@ -227,6 +229,18 @@ private fun BuyStockForm(item: ItemEntity, viewModel: PosViewModel, onClose: () 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${tr("In stock now", "Akiba sasa")}: ${Qty.format(item.stockQty)} ${item.unit}", color = TextMuted)
+                if (sizes.isNotEmpty()) {
+                    Text(tr("Which size did you buy?", "Umenunua size gani?"), color = TextSecondary)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(sizes, key = { it.id }) { sz ->
+                            FilterChip(selected = pickedSize == sz.label, onClick = { pickedSize = sz.label; newSize = "" }, label = { Text("${sz.label} (${Qty.format(sz.stockQty)})") })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newSize, onValueChange = { newSize = it; if (it.isNotBlank()) pickedSize = it.trim() }, singleLine = true,
+                        label = { Text(tr("Or a new size", "Au size mpya")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 NumberField(qty, { qty = it }, tr("How many did you buy (decimals ok)", "Umenunua kiasi gani (desimali sawa)"))
                 NumberField(cost, { cost = it }, tr("Buying price per ${item.unit} (KES)", "Bei ya kununua kwa ${item.unit} (KES)"))
                 Text(tr("How did you pay?", "Ulilipa vipi?"), color = TextSecondary)
@@ -243,8 +257,8 @@ private fun BuyStockForm(item: ItemEntity, viewModel: PosViewModel, onClose: () 
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
-            TextButton(enabled = q != null && q > 0 && c != null, onClick = {
-                viewModel.receiveStock(item.id, q!!, c!!, method) { }
+            TextButton(enabled = q != null && q > 0 && c != null && (sizes.isEmpty() || !pickedSize.isNullOrBlank()), onClick = {
+                viewModel.receiveStock(item.id, q!!, c!!, method, sizeLabel = pickedSize) { }
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }
         }

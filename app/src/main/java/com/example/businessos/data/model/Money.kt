@@ -19,7 +19,8 @@ value class Money(val cents: Long) : Comparable<Money> {
     val isZero: Boolean get() = cents == 0L
     val isNegative: Boolean get() = cents < 0L
 
-    val formatted: String get() = formatCompact()
+    /** Always shows cents, e.g. KSh 850.00, so a price is never misread. */
+    val formatted: String get() = format()
 
     fun coerceAtLeast(min: Money): Money = if (this < min) min else this
     fun coerceAtMost(max: Money): Money = if (this > max) max else this

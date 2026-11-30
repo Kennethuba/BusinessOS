@@ -86,7 +86,8 @@ class BusinessOsRepository(
         referenceId: String,
         notes: String,
         userId: String,
-        unitCostCents: Long = 0L
+        unitCostCents: Long = 0L,
+        sizeLabel: String? = null
     ) = StockMovementEntity(
         id = UUID.randomUUID().toString(),
         businessId = businessId,
@@ -98,8 +99,28 @@ class BusinessOsRepository(
         referenceType = referenceType,
         referenceId = referenceId,
         notes = notes,
-        createdByUserId = userId
+        createdByUserId = userId,
+        sizeLabel = sizeLabel
     )
+
+    /** Moves one size's stock. [allowCreate] makes the size when it is new (buying a size you did not have). */
+    private suspend fun adjustSize(itemId: String, bizId: String, label: String?, delta: Long, allowCreate: Boolean = false) {
+        if (label == null) return
+        val dao = database.itemSizeDao()
+        val row = dao.find(itemId, label)
+        if (row == null) {
+            if (!allowCreate) throw IllegalArgumentException("Size $label not found")
+            dao.insert(ItemSizeEntity(UUID.randomUUID().toString(), bizId, itemId, label, delta))
+        } else {
+            dao.adjust(row.id, delta)
+        }
+    }
+
+    private suspend fun requireSizeIfSized(itemId: String, itemName: String, label: String?) {
+        if (label == null && database.itemSizeDao().getByItem(itemId).isNotEmpty()) {
+            throw IllegalArgumentException("Choose a size for $itemName")
+        }
+    }
 
     private suspend fun writeAudit(
         businessId: String,
@@ -174,6 +195,12 @@ class BusinessOsRepository(
     fun observeItems(): Flow<List<ItemEntity>> {
         return activeBusinessFlow().flatMapLatest { bizId ->
             if (bizId == null) flowOf(emptyList()) else itemDao.observeItems(bizId)
+        }
+    }
+
+    fun observeItemSizes(): Flow<List<ItemSizeEntity>> {
+        return activeBusinessFlow().flatMapLatest { bizId ->
+            if (bizId == null) flowOf(emptyList()) else database.itemSizeDao().observeForBusiness(bizId)
         }
     }
 
@@ -303,9 +330,14 @@ class BusinessOsRepository(
         sku: String? = null,
         category: String? = null,
         unit: String = "pcs",
-        costPrice: Money = Money.ZERO
+        costPrice: Money = Money.ZERO,
+        sizes: List<SizeSpec> = emptyList()
     ): Result<ItemEntity> = runCatching {
         checkPermission(Permission.EDIT_STOCK)
+        val cleanSizes = sizes.map { it.copy(label = it.label.trim()) }
+        if (cleanSizes.any { it.label.isBlank() || it.qty < 0 }) throw IllegalArgumentException("Each size needs a name and a quantity")
+        if (cleanSizes.map { it.label }.toSet().size != cleanSizes.size) throw IllegalArgumentException("The same size is listed twice")
+        val stockTotal = if (cleanSizes.isEmpty()) initialStock else cleanSizes.sumOf { it.qty }
         val bizId = getActiveBusinessId()
         val itemId = UUID.randomUUID().toString()
         val item = ItemEntity(
@@ -318,30 +350,47 @@ class BusinessOsRepository(
             costPriceCents = costPrice.cents,
             retailPriceCents = retailPrice.cents,
             wholesalePriceCents = wholesalePrice.cents,
-            stockQty = initialStock,
+            stockQty = stockTotal,
             lowStockThreshold = lowStockThreshold,
             isActive = true
         )
 
         database.withTransaction {
             itemDao.insertItem(item)
-            if (initialStock != 0L) {
-                stockMovementDao.insertMovement(
+            val bizUser = getActiveUserId()
+            if (cleanSizes.isNotEmpty()) {
+                var running = 0L
+                for (sp in cleanSizes) {
+                    database.itemSizeDao().insert(ItemSizeEntity(UUID.randomUUID().toString(), bizId, itemId, sp.label, sp.qty, sp.priceCents))
+                    if (sp.qty != 0L) {
+                        running += sp.qty
+                        stockMovementDao.insertMovement(
+                            newMovement(
+                                businessId = bizId, itemId = itemId, type = StockMovementType.OPENING, delta = sp.qty,
+                                balanceAfter = running, referenceType = "ITEM", referenceId = itemId,
+                                notes = "Initial opening stock", userId = bizUser, unitCostCents = costPrice.cents, sizeLabel = sp.label
+                            )
+                        )
+                    }
+                }
+            }
+            if (stockTotal != 0L) {
+                if (cleanSizes.isEmpty()) stockMovementDao.insertMovement(
                     newMovement(
                         businessId = bizId,
                         itemId = itemId,
                         type = StockMovementType.OPENING,
-                        delta = initialStock,
-                        balanceAfter = initialStock,
+                        delta = stockTotal,
+                        balanceAfter = stockTotal,
                         referenceType = "ITEM",
                         referenceId = itemId,
                         notes = "Initial opening stock",
-                        userId = getActiveUserId(),
+                        userId = bizUser,
                         unitCostCents = costPrice.cents
                     )
                 )
                 // Opening stock is worth money: Dr Inventory, Cr Owner's capital.
-                val value = costPrice.timesQty(initialStock)
+                val value = costPrice.timesQty(stockTotal)
                 val inventory = accountDao.getAccountByCode("1300", bizId)
                 val capital = accountDao.getAccountByCode("3010", bizId)
                 if (value > Money.ZERO && inventory != null && capital != null) {
@@ -372,7 +421,8 @@ class BusinessOsRepository(
         quantity: Long,
         unitCost: Money,
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
-        note: String = ""
+        note: String = "",
+        sizeLabel: String? = null
     ): Result<Unit> = runCatching {
         checkPermission(Permission.EDIT_STOCK)
         if (quantity <= 0) throw IllegalArgumentException("Quantity must be more than zero")
@@ -382,9 +432,12 @@ class BusinessOsRepository(
         database.withTransaction {
             val item = itemDao.getItemById(itemId, bizId)
                 ?: throw IllegalArgumentException("Item not found")
+            requireSizeIfSized(itemId, item.name, sizeLabel?.trim()?.ifBlank { null })
+            val sizeKey = sizeLabel?.trim()?.ifBlank { null }
             val total = unitCost.timesQty(quantity)
             val newBalance = item.stockQty + quantity
             itemDao.adjustStock(itemId, bizId, quantity)
+            adjustSize(itemId, bizId, sizeKey, quantity, allowCreate = true)
             if (unitCost > Money.ZERO) {
                 itemDao.updateItem(item.copy(costPriceCents = unitCost.cents, stockQty = newBalance, updatedAt = System.currentTimeMillis()))
             }
@@ -400,7 +453,8 @@ class BusinessOsRepository(
                     referenceId = purchaseId,
                     notes = note.ifBlank { "Stock bought" },
                     userId = userId,
-                    unitCostCents = unitCost.cents
+                    unitCostCents = unitCost.cents,
+                    sizeLabel = sizeKey
                 )
             )
             if (total > Money.ZERO) {
@@ -418,7 +472,7 @@ class BusinessOsRepository(
                 postJournalEntry(
                     businessId = bizId,
                     date = System.currentTimeMillis(),
-                    description = "Bought ${Qty.format(quantity)} ${item.unit} of ${item.name}",
+                    description = "Bought ${Qty.format(quantity)} ${item.unit} of ${item.name}${sizeKey?.let { " (size $it)" } ?: ""}",
                     sourceType = JournalSourceType.PURCHASE_BILL,
                     sourceId = purchaseId,
                     side = BusinessSide.SHOP,
@@ -434,7 +488,8 @@ class BusinessOsRepository(
     suspend fun updateStockItemCount(
         itemId: String,
         physicalCount: Long,
-        reason: String
+        reason: String,
+        sizeLabel: String? = null
     ): Result<Unit> = runCatching {
         checkPermission(Permission.STOCK_TAKE_ADJUST)
         val bizId = getActiveBusinessId()
@@ -442,20 +497,24 @@ class BusinessOsRepository(
         database.withTransaction {
             val item = itemDao.getItemById(itemId, bizId)
                 ?: throw IllegalArgumentException("Item not found")
-            val delta = physicalCount - item.stockQty
+            val sizeRow = sizeLabel?.let { database.itemSizeDao().find(itemId, it) ?: throw IllegalArgumentException("Size $it not found") }
+            requireSizeIfSized(itemId, item.name, sizeLabel)
+            val delta = physicalCount - (sizeRow?.stockQty ?: item.stockQty)
             itemDao.adjustStock(itemId, bizId, delta)
+            sizeRow?.let { database.itemSizeDao().adjust(it.id, delta) }
             stockMovementDao.insertMovement(
                 newMovement(
                     businessId = bizId,
                     itemId = itemId,
                     type = StockMovementType.ADJUSTMENT,
                     delta = delta,
-                    balanceAfter = physicalCount,
+                    balanceAfter = item.stockQty + delta,
                     referenceType = "STOCK_AUDIT",
                     referenceId = itemId,
                     notes = reason.ifBlank { "Stock count adjustment" },
                     userId = userId,
-                    unitCostCents = item.costPriceCents
+                    unitCostCents = item.costPriceCents,
+                    sizeLabel = sizeLabel
                 )
             )
             writeAudit(
@@ -570,8 +629,10 @@ class BusinessOsRepository(
             for (line in items) {
                 val dbItem = itemDao.getItemById(line.itemId, bizId)
                     ?: throw IllegalArgumentException("Item ${line.itemName} not found")
-                if (!canSellNegative && dbItem.stockQty < line.qty) {
-                    throw IllegalStateException("Insufficient stock for ${dbItem.name}. In stock: ${Qty.format(dbItem.stockQty)}, selling: ${Qty.format(line.qty)}")
+                requireSizeIfSized(line.itemId, dbItem.name, line.sizeLabel)
+                val available = line.sizeLabel?.let { database.itemSizeDao().find(line.itemId, it)?.stockQty ?: 0L } ?: dbItem.stockQty
+                if (!canSellNegative && available < line.qty) {
+                    throw IllegalStateException("Insufficient stock for ${dbItem.name}. In stock: ${Qty.format(available)}${line.sizeLabel?.let { " (size $it)" } ?: ""}, selling: ${Qty.format(line.qty)}")
                 }
             }
 
@@ -604,7 +665,8 @@ class BusinessOsRepository(
                     quantity = l.qty,
                     unitPriceCents = l.unitPrice.cents,
                     costPriceCents = l.costPrice.cents,
-                    subtotalCents = l.subtotal.cents
+                    subtotalCents = l.subtotal.cents,
+                    sizeLabel = l.sizeLabel
                 )
             }
             saleItemDao.insertSaleItems(childItems)
@@ -612,6 +674,7 @@ class BusinessOsRepository(
             // Deduct stock and write stock movements
             for (line in items) {
                 itemDao.adjustStock(line.itemId, bizId, -line.qty)
+                adjustSize(line.itemId, bizId, line.sizeLabel, -line.qty, allowCreate = true)
                 val currentItem = itemDao.getItemById(line.itemId, bizId)
                 val balanceAfter = currentItem?.stockQty ?: 0L
                 stockMovementDao.insertMovement(
@@ -625,7 +688,8 @@ class BusinessOsRepository(
                         referenceId = saleId,
                         notes = "Sale $saleNum",
                         userId = userId,
-                        unitCostCents = line.costPrice.cents
+                        unitCostCents = line.costPrice.cents,
+                        sizeLabel = line.sizeLabel
                     )
                 )
             }
@@ -682,6 +746,7 @@ class BusinessOsRepository(
             val saleItems = saleItemDao.getBySale(saleId)
             for (item in saleItems) {
                 itemDao.adjustStock(item.itemId, bizId, item.quantity)
+                adjustSize(item.itemId, bizId, item.sizeLabel, item.quantity, allowCreate = true)
                 val current = itemDao.getItemById(item.itemId, bizId)
                 stockMovementDao.insertMovement(
                     newMovement(
@@ -694,7 +759,8 @@ class BusinessOsRepository(
                         referenceId = saleId,
                         notes = "Void Sale ${sale.saleNumber}: $reason",
                         userId = userId,
-                        unitCostCents = item.costPriceCents
+                        unitCostCents = item.costPriceCents,
+                        sizeLabel = item.sizeLabel
                     )
                 )
             }

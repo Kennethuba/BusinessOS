@@ -7,6 +7,7 @@ import com.example.businessos.data.local.AppDatabase
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.data.model.SaleLineItem
+import com.example.businessos.data.model.SizeSpec
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -92,6 +93,47 @@ class LedgerInvariantTest {
                    (SELECT COALESCE(SUM(quantityDelta),0) FROM stock_movements m WHERE m.itemId = i.id)"""
             )
         )
+        // For an item with sizes, the item total equals the sum of its sizes.
+        assertEquals(
+            "size drift", 0L,
+            scalar(
+                """SELECT COUNT(*) FROM items i WHERE EXISTS (SELECT 1 FROM item_sizes s WHERE s.itemId = i.id) AND i.stockQty !=
+                   (SELECT COALESCE(SUM(s.stockQty),0) FROM item_sizes s WHERE s.itemId = i.id)"""
+            )
+        )
+    }
+
+    @Test
+    fun sizedItemKeepsStockPerSizeAndBooksBalanced() = runBlocking {
+        val item = repo.createItem(
+            "Oxford", Money(150_000), Money(120_000), costPrice = Money(90_000),
+            sizes = listOf(SizeSpec("41", 3_000L), SizeSpec("42", 5_000L, 160_000L))
+        ).getOrThrow()
+        assertEquals(8_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertBooksBalance()
+
+        val sale = repo.recordSale(
+            null, null,
+            listOf(SaleLineItem(item.id, "Oxford (42)", 2_000L, Money(160_000), Money(90_000), sizeLabel = "42")),
+            paymentMethod = PaymentMethod.CASH
+        ).getOrThrow()
+        assertEquals(3_000L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${item.id}' AND label='42'"))
+        assertEquals(6_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(320_000L, sale.totalCents)
+
+        // A sized item must be sold with a size.
+        assertTrue(repo.recordSale(null, null, listOf(SaleLineItem(item.id, "Oxford", 1_000L, Money(150_000)))).isFailure)
+
+        // Buying a size you did not have yet creates it.
+        repo.receiveStock(item.id, 4_000L, Money(95_000), PaymentMethod.CASH, sizeLabel = "43").getOrThrow()
+        assertEquals(4_000L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${item.id}' AND label='43'"))
+        // Buying without a size is refused for a sized item.
+        assertTrue(repo.receiveStock(item.id, 1_000L, Money(95_000), PaymentMethod.CASH).isFailure)
+        assertBooksBalance()
+
+        repo.voidSale(sale.id, "test").getOrThrow()
+        assertEquals(5_000L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${item.id}' AND label='42'"))
+        assertBooksBalance()
     }
 
     @Test

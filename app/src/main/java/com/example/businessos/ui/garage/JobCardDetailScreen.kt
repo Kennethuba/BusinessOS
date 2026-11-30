@@ -330,7 +330,7 @@ fun JobCardDetailScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = part.unitPrice.formatCompact(),
+                                        text = part.unitPrice.format(),
                                         color = AmberAccent,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp

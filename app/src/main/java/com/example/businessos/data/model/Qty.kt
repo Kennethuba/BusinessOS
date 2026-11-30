@@ -35,6 +35,9 @@ object Qty {
     }
 }
 
+/** One size when creating an item: its label, starting stock (milli-units) and optional own price. */
+data class SizeSpec(val label: String, val qty: Long, val priceCents: Long? = null)
+
 /** Price per unit x quantity in milli-units, rounded to the nearest cent. */
 fun Money.timesQty(milli: Long): Money {
     val p = cents * milli

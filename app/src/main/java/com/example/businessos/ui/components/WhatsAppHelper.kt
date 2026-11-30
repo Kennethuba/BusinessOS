@@ -17,7 +17,7 @@ object WhatsAppHelper {
     fun openWhatsAppEstimateApproval(context: Context, jobCard: JobCardEntity, businessName: String?, parts: List<PartItem>) {
         val phone = normalizeKenyanPhone(jobCard.customerPhone)
         val partsSummary = if (parts.isNotEmpty()) {
-            parts.joinToString("\n") { "• ${it.name}: ${it.unitPrice.formatCompact()}" }
+            parts.joinToString("\n") { "• ${it.name}: ${it.unitPrice.format()}" }
         } else {
             "• Inspection & Diagnostic Services"
         }
