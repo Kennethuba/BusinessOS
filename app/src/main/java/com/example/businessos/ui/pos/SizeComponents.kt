@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ import com.example.businessos.data.local.entity.ItemEntity
 import com.example.businessos.data.local.entity.ItemSizeEntity
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.Qty
+import com.example.businessos.data.model.timesQty
 import com.example.businessos.ui.components.FullScreenForm
 import com.example.businessos.ui.theme.StatusRed
 import com.example.businessos.ui.theme.TextMuted
@@ -38,47 +40,58 @@ import com.example.businessos.ui.util.AppLanguageManager.tr
 fun sizeSummary(sizes: List<ItemSizeEntity>): String =
     sizes.joinToString(" · ") { "${it.label}: ${Qty.format(it.stockQty)}" }
 
-/** Selling: pick the size (with what is left of each), then the quantity. */
+/** Selling: every size is a row with what is left and a quantity box, so several sizes go into one sale. */
 @Composable
 fun SizePickerForm(
     item: ItemEntity,
     sizes: List<ItemSizeEntity>,
-    onAdd: (ItemSizeEntity, Long) -> Unit,
+    onAdd: (List<Pair<ItemSizeEntity, Long>>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var picked by remember { mutableStateOf<ItemSizeEntity?>(null) }
-    var qty by remember { mutableStateOf("1") }
-    val q = Qty.parse(qty)
+    val qtys = remember { mutableStateMapOf<String, String>() }
+    val chosen = sizes.mapNotNull { s -> Qty.parse(qtys[s.id].orEmpty())?.takeIf { it > 0 }?.let { s to it } }
+    val total = chosen.fold(Money.ZERO) { acc, (s, q) -> acc + Money(s.priceCents ?: item.retailPriceCents).timesQty(q) }
     FullScreenForm(
         onDismissRequest = onDismiss,
         title = { Text(item.name, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Choose the size", "Chagua size"), color = TextSecondary)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(sizes, key = { it.id }) { s ->
-                        FilterChip(
-                            selected = picked?.id == s.id,
-                            onClick = { picked = s },
-                            label = { Text("${s.label}  (${Qty.format(s.stockQty)})", color = if (s.stockQty <= 0L) StatusRed else TextPrimary) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    tr("Type how many of each size you are selling. Leave the others empty.", "Andika idadi ya kila size unayouza. Acha zingine tupu."),
+                    color = TextSecondary
+                )
+                sizes.forEach { s ->
+                    val price = Money(s.priceCents ?: item.retailPriceCents)
+                    val asked = Qty.parse(qtys[s.id].orEmpty()) ?: 0L
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${tr("Size", "Size")} ${s.label}", fontWeight = FontWeight.Bold, color = TextPrimary)
+                            Text(
+                                "${price.format()}  ·  ${tr("left", "zimebaki")}: ${Qty.format(s.stockQty)}",
+                                color = if (asked > s.stockQty) StatusRed else TextMuted
+                            )
+                        }
+                        OutlinedTextField(
+                            value = qtys[s.id].orEmpty(),
+                            onValueChange = { qtys[s.id] = it },
+                            singleLine = true,
+                            label = { Text(tr("Qty", "Idadi")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.width(110.dp)
                         )
                     }
                 }
-                picked?.let { s ->
-                    val price = Money(s.priceCents ?: item.retailPriceCents)
-                    Text("${tr("Price", "Bei")}: ${price.format()}  ·  ${tr("In stock", "Akiba")}: ${Qty.format(s.stockQty)}", color = TextMuted)
+                if (chosen.isNotEmpty()) {
+                    Text(
+                        "${tr("Adding", "Unaongeza")}: ${Qty.format(chosen.sumOf { it.second })}  ·  ${total.format()}",
+                        fontWeight = FontWeight.Bold, color = TextPrimary
+                    )
+                    Text(tr("Then open the cart at the bottom of the sale screen to pay.", "Kisha fungua kikapu chini ya skrini ya mauzo kulipa."), color = TextMuted)
                 }
-                OutlinedTextField(
-                    value = qty, onValueChange = { qty = it }, singleLine = true,
-                    label = { Text(tr("Quantity", "Kiasi")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
-            TextButton(enabled = picked != null && q != null && q > 0, onClick = { onAdd(picked!!, q!!) }) {
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { onAdd(chosen) }) {
                 Text(tr("Add to sale", "Ongeza kwenye mauzo"), fontWeight = FontWeight.Bold)
             }
         }

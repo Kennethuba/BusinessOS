@@ -69,7 +69,12 @@ fun FullScreenForm(
                     IconButton(onClick = onDismissRequest) {
                         Icon(Icons.Default.Close, contentDescription = null, tint = TextPrimary)
                     }
-                    title?.invoke()
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { title?.invoke() }
+                    // The action sits at the top, like a Save in a full-screen dialog: the bottom of a
+                    // dialog window can end up under the phone's navigation bar on some phones.
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
+                        confirmButton()
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -79,14 +84,6 @@ fun FullScreenForm(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     text?.invoke()
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    dismissButton?.invoke()
-                    confirmButton()
                 }
             }
         }

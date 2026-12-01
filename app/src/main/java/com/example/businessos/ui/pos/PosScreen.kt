@@ -141,7 +141,7 @@ fun PosScreen(
         SizePickerForm(
             item = picked,
             sizes = sizesByItem[picked.id].orEmpty(),
-            onAdd = { size, qty -> viewModel.addToCart(picked, size, qty); sizePickItem = null },
+            onAdd = { lines -> lines.forEach { (size, qty) -> viewModel.addToCart(picked, size, qty) }; sizePickItem = null },
             onDismiss = { sizePickItem = null }
         )
     }
