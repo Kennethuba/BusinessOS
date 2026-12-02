@@ -44,6 +44,7 @@ import com.example.businessos.data.local.entity.ItemEntity
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.Qty
 import com.example.businessos.data.model.SizeSpec
+import com.example.businessos.data.model.timesQty
 import com.example.businessos.data.local.entity.ItemSizeEntity
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.ui.components.FullScreenForm
@@ -145,6 +146,7 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var category by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("pcs") }
     var hasSizes by remember { mutableStateOf(false) }
+    var paidFrom by remember { mutableStateOf<String?>(null) }
     var sizeRows by remember { mutableStateOf(listOf<SizeRow>()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val sessionNow by viewModel.session.collectAsState()
@@ -168,7 +170,10 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     val sizesOk = !hasSizes || (sizeRows.isNotEmpty() && sizeRows.all {
         (it.qty.isBlank() || Qty.parse(it.qty) != null) && (it.price.isBlank() || money(it.price) != null)
     })
-    val valid = name.isNotBlank() && r != null && r > Money.ZERO && w != null && c != null && (hasSizes || (q != null && q >= 0)) && sizesOk
+    val totalMilli = if (hasSizes) sizeRows.sumOf { Qty.parse(it.qty) ?: 0L } else (q ?: 0L)
+    val stockWorth = (c ?: Money.ZERO).timesQty(totalMilli)
+    val needsSource = stockWorth > Money.ZERO
+    val valid = (!needsSource || paidFrom != null) && name.isNotBlank() && r != null && r > Money.ZERO && w != null && c != null && (hasSizes || (q != null && q >= 0)) && sizesOk
 
     FullScreenForm(
         onDismissRequest = onClose,
@@ -196,6 +201,17 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 if (hasSizes) SizesEditor(sizeRows) { sizeRows = it }
                 else NumberField(qty, { qty = it }, tr("Stock you have now (decimals ok, e.g. 12.5)", "Akiba uliyonayo sasa (desimali sawa, mf. 12.5)"))
                 NumberField(low, { low = it }, tr("Warn me when stock is at or below", "Nionye akiba ikiwa chini ya"))
+                if (needsSource) {
+                    Text(tr("Where did the money for this stock come from? (worth ${stockWorth.formatted})", "Pesa za akiba hii zilitoka wapi? (thamani ${stockWorth.formatted})"), color = TextSecondary)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(
+                            "3010" to tr("It was already mine", "Ilikuwa yangu tayari"),
+                            "1010" to tr("Paid cash", "Nililipa taslimu"),
+                            "1020" to tr("Paid M-Pesa", "Nililipa M-Pesa"),
+                            "1030" to tr("Paid bank", "Nililipa benki")
+                        )) { (code, label) -> FilterChip(selected = paidFrom == code, onClick = { paidFrom = code }, label = { Text(label) }) }
+                    }
+                }
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
@@ -206,7 +222,8 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                     wholesale = if (w!! > Money.ZERO) w else r,
                     stock = if (hasSizes) 0L else q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
                     category = category.trim().ifBlank { null }, unit = unit,
-                    sizes = if (hasSizes) sizeRows.map { SizeSpec(it.label, Qty.parse(it.qty) ?: 0L, if (it.price.isBlank()) null else money(it.price)?.cents) } else emptyList()
+                    sizes = if (hasSizes) sizeRows.map { SizeSpec(it.label, Qty.parse(it.qty) ?: 0L, if (it.price.isBlank()) null else money(it.price)?.cents) } else emptyList(),
+                    paidFromCode = paidFrom ?: "3010"
                 )
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }

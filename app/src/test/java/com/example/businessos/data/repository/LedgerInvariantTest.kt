@@ -5,9 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.businessos.data.local.AppDatabase
 import com.example.businessos.data.model.Money
+import com.example.businessos.data.model.MoneyInSource
 import com.example.businessos.data.model.PaymentMethod
 import com.example.businessos.data.model.SaleLineItem
 import com.example.businessos.data.model.SizeSpec
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -133,6 +135,52 @@ class LedgerInvariantTest {
 
         repo.voidSale(sale.id, "test").getOrThrow()
         assertEquals(5_000L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${item.id}' AND label='42'"))
+        assertBooksBalance()
+    }
+
+    private fun balanceOf(code: String): Long =
+        scalar("SELECT balanceCents FROM accounts WHERE code = '$code' AND businessId = '$bizId'")
+
+    @Test
+    fun receivingMoneyCountingAndExpenseTypesKeepBooksBalanced() = runBlocking {
+        // Money in: income raises profit; owner money and loans do not.
+        assertTrue(repo.recordMoneyIn(MoneyInSource.INCOME, Money(20_000), "1010", "Jane", "fee").isSuccess)
+        assertTrue(repo.recordMoneyIn(MoneyInSource.OWNER, Money(30_000), "1020", "", "").isSuccess)
+        assertTrue(repo.recordMoneyIn(MoneyInSource.LOAN, Money(40_000), "1030", "Bank", "").isSuccess)
+        assertEquals(20_000L, balanceOf("4030"))
+        assertEquals(30_000L, balanceOf("3010") - 150_000L)
+        assertEquals(40_000L, balanceOf("2020"))
+        assertEquals(40_000L, balanceOf("1030"))
+        assertBooksBalance()
+
+        // A new expense type, then an expense booked to exactly that type.
+        val type = repo.createExpenseCategory("Staff Training").getOrThrow()
+        assertTrue(repo.recordExpense(type.code, "Course", Money(5_000), PaymentMethod.CASH, "").isSuccess)
+        assertEquals(5_000L, balanceOf(type.code))
+        // "Salaries" goes to Salaries, not General.
+        assertTrue(repo.recordExpense("Salaries", "Mwangi", Money(7_000), PaymentMethod.CASH, "").isSuccess)
+        assertEquals(7_000L, balanceOf("6030"))
+        assertEquals(0L, balanceOf("6070"))
+        assertBooksBalance()
+
+        // Count short: booked as a loss. Count over: booked to the chosen side.
+        assertTrue(repo.recordCashAdjustment("1010", -1_000L, null).isSuccess)
+        assertEquals(1_000L, balanceOf("6190"))
+        assertTrue(repo.recordCashAdjustment("1020", 2_500L, MoneyInSource.OWNER).isSuccess)
+        assertBooksBalance()
+
+        // Account detail shows where each movement came from.
+        val cash = db.accountDao().getAccountByCode("1010", bizId)!!
+        val rows = repo.getAccountActivity(cash.id).getOrThrow()
+        assertTrue(rows.any { it.otherAccounts.any { n -> n.startsWith("Other Income") } })
+        assertEquals(cash.balanceCents, db.accountDao().getAccountById(cash.id, bizId)!!.balanceCents)
+        assertEquals(rows.first().balanceAfter.cents, db.accountDao().getAccountById(cash.id, bizId)!!.balanceCents)
+
+        // A mistaken money-in can be taken back once.
+        val entry = db.journalEntryDao().observeJournalEntries(bizId).first()
+            .first { it.sourceType == com.example.businessos.data.model.JournalSourceType.MONEY_IN }
+        assertTrue(repo.reverseMoneyIn(entry.id).isSuccess)
+        assertTrue(repo.reverseMoneyIn(entry.id).isFailure)
         assertBooksBalance()
     }
 

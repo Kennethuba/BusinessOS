@@ -29,4 +29,10 @@ interface ExpenseDao {
 
     @Query("UPDATE expenses SET isVoided = 1, voidReason = :reason, voidedByUserId = :voidedBy, voidedAt = :voidedAt WHERE id = :id AND businessId = :businessId")
     suspend fun markVoided(id: String, businessId: String, reason: String, voidedBy: String, voidedAt: Long = System.currentTimeMillis())
+
+    @Query("SELECT * FROM expenses WHERE businessId = :businessId AND isVoided = 0")
+    suspend fun getActiveExpenses(businessId: String): List<ExpenseEntity>
+
+    @Query("UPDATE expenses SET category = :category WHERE id = :id")
+    suspend fun setCategory(id: String, category: String)
 }

@@ -142,13 +142,24 @@ class BusinessOsRepository(
         )
     }
 
-    private fun expenseAccountCode(category: String): String = when (category.lowercase()) {
-        "rent" -> "6010"
-        "utilities", "electricity", "water" -> "6020"
-        "salary", "wage" -> "6030"
-        "transport", "delivery" -> "6040"
-        "food", "meals" -> "6050"
-        else -> "6070"
+    /** The expense account for a category: a 4-digit account code, or an older category name. */
+    private fun expenseAccountCode(category: String): String {
+        val c = category.trim()
+        if (Regex("^6\\d{3}$").matches(c)) return c
+        return when (c.lowercase()) {
+            "rent" -> "6010"
+            "utilities", "electricity", "water" -> "6020"
+            "salary", "salaries", "wage", "wages" -> "6030"
+            "transport", "delivery" -> "6040"
+            "food", "meals" -> "6050"
+            else -> "6070"
+        }
+    }
+
+    private fun payAccountCode(method: PaymentMethod): String = when (method) {
+        PaymentMethod.MPESA -> "1020"
+        PaymentMethod.BANK -> "1030"
+        else -> "1010"
     }
 
     // ── Business & Observables ───────────────────────────────────────────────
@@ -331,7 +342,8 @@ class BusinessOsRepository(
         category: String? = null,
         unit: String = "pcs",
         costPrice: Money = Money.ZERO,
-        sizes: List<SizeSpec> = emptyList()
+        sizes: List<SizeSpec> = emptyList(),
+        paidFromCode: String = "3010"
     ): Result<ItemEntity> = runCatching {
         checkPermission(Permission.EDIT_STOCK)
         val cleanSizes = sizes.map { it.copy(label = it.label.trim()) }
@@ -389,10 +401,11 @@ class BusinessOsRepository(
                         unitCostCents = costPrice.cents
                     )
                 )
-                // Opening stock is worth money: Dr Inventory, Cr Owner's capital.
+                // Opening stock is worth money: Dr Inventory, Cr wherever it was paid from
+                // (the owner's own stock by default, or cash, M-Pesa or bank).
                 val value = costPrice.timesQty(stockTotal)
                 val inventory = accountDao.getAccountByCode("1300", bizId)
-                val capital = accountDao.getAccountByCode("3010", bizId)
+                val capital = accountDao.getAccountByCode(paidFromCode, bizId)
                 if (value > Money.ZERO && inventory != null && capital != null) {
                     postJournalEntry(
                         businessId = bizId,
@@ -1155,6 +1168,8 @@ class BusinessOsRepository(
         val bizId = getActiveBusinessId()
         val userId = getActiveUserId()
 
+        ensureDefaultAccounts(bizId)
+        val expCode = expenseAccountCode(category)
         database.withTransaction {
             val expNum = documentCounterDao.nextNumber(bizId, DocumentType.EXPENSE, "EXP-")
             val expId = UUID.randomUUID().toString()
@@ -1163,7 +1178,7 @@ class BusinessOsRepository(
                 id = expId,
                 businessId = bizId,
                 expenseNumber = expNum,
-                category = category.trim(),
+                category = expCode,
                 title = title.trim(),
                 amountCents = amount.cents,
                 paymentMethod = paymentMethod,
@@ -1174,10 +1189,12 @@ class BusinessOsRepository(
             )
             expenseDao.insertExpense(expense)
 
-            val expAccount = accountDao.getAccountByCode(expenseAccountCode(category), bizId)
-            val cashAccount = accountDao.getAccountByCode(if (paymentMethod == PaymentMethod.MPESA) "1020" else "1010", bizId)
+            val expAccount = accountDao.getAccountByCode(expCode, bizId)
+                ?: throw IllegalStateException("That expense type no longer exists")
+            val cashAccount = accountDao.getAccountByCode(payAccountCode(paymentMethod), bizId)
+                ?: throw IllegalStateException("The account you paid from is missing")
 
-            if (expAccount != null && cashAccount != null && amount > Money.ZERO) {
+            if (amount > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,
                     date = expense.createdAt,
@@ -1214,9 +1231,7 @@ class BusinessOsRepository(
             // Balanced reversal of the original posting (debit cash, credit expense)
             val amount = Money(expense.amountCents)
             val expAccount = accountDao.getAccountByCode(expenseAccountCode(expense.category), bizId)
-            val cashAccount = accountDao.getAccountByCode(
-                if (expense.paymentMethod == PaymentMethod.MPESA) "1020" else "1010", bizId
-            )
+            val cashAccount = accountDao.getAccountByCode(payAccountCode(expense.paymentMethod), bizId)
             if (expAccount != null && cashAccount != null && amount > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,
@@ -1611,7 +1626,7 @@ class BusinessOsRepository(
             .map { AccountAmountItem(it.code, it.name, Money(it.balanceCents)) }
         val totalCogs = cogs.fold(Money.ZERO) { acc, i -> acc + i.amount }
 
-        val opEx = accounts.filter { it.category == AccountCategory.EXPENSE && it.subCategory != AccountSubCategory.DIRECT_COST }
+        val opEx = accounts.filter { it.category == AccountCategory.EXPENSE && it.subCategory != AccountSubCategory.DIRECT_COST && it.balanceCents != 0L }
             .map { AccountAmountItem(it.code, it.name, Money(it.balanceCents)) }
         val totalOpEx = opEx.fold(Money.ZERO) { acc, i -> acc + i.amount }
 
@@ -1733,10 +1748,171 @@ class BusinessOsRepository(
 
     suspend fun ensureDefaultAccounts(businessId: String) {
         val existing = accountDao.getAccounts(businessId)
-        if (existing.isEmpty()) {
-            val defs = com.example.businessos.data.local.DefaultAccounts.createDefaultAccounts(businessId)
-            accountDao.insertAccounts(defs)
+        val defs = com.example.businessos.data.local.DefaultAccounts.createDefaultAccounts(businessId)
+        val have = existing.map { it.code }.toSet()
+        val missing = defs.filter { it.code !in have }
+        if (missing.isNotEmpty()) accountDao.insertAccounts(missing)
+        repairExpensePostings(businessId)
+        // Older books call 6020 "Electricity & Water"; it now covers all utilities.
+        existing.firstOrNull { it.code == "6020" && it.name.startsWith("Electricity & Water") }?.let {
+            accountDao.updateAccount(it.copy(name = defs.first { d -> d.code == "6020" }.name, updatedAt = System.currentTimeMillis()))
         }
+    }
+
+    /**
+     * Older expenses stored a word like "Salaries" and some were booked to General & Miscellaneous
+     * by mistake. This moves each one to the account its category names, once, and stores the code.
+     */
+    private suspend fun repairExpensePostings(businessId: String) {
+        val stale = expenseDao.getActiveExpenses(businessId).filter { !Regex("^6\\d{3}$").matches(it.category) }
+        if (stale.isEmpty()) return
+        database.withTransaction {
+            for (e in stale) {
+                val code = expenseAccountCode(e.category)
+                val target = accountDao.getAccountByCode(code, businessId) ?: continue
+                for (entry in journalEntryDao.getBySource(businessId, JournalSourceType.EXPENSE, e.id)) {
+                    val line = journalLineDao.getByEntry(entry.id).firstOrNull { it.debitCents > 0 } ?: continue
+                    if (line.accountId != target.id) {
+                        accountDao.adjustBalance(line.accountId, businessId, -line.debitCents)
+                        accountDao.adjustBalance(target.id, businessId, line.debitCents)
+                        journalLineDao.moveLine(line.id, target.id)
+                    }
+                }
+                expenseDao.setCategory(e.id, code)
+            }
+        }
+    }
+
+    /** Adds a new expense type of the user's own. */
+    suspend fun createExpenseCategory(name: String): Result<AccountEntity> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        val bizId = getActiveBusinessId()
+        ensureDefaultAccounts(bizId)
+        val clean = name.trim()
+        if (clean.isBlank()) throw IllegalArgumentException("Type a name for the expense type")
+        val accounts = accountDao.getAccounts(bizId)
+        accounts.firstOrNull {
+            it.category == AccountCategory.EXPENSE &&
+                englishAccountName(it.name).equals(clean, ignoreCase = true)
+        }?.let { return@runCatching it }
+        val next = maxOf(6199, accounts.mapNotNull { it.code.toIntOrNull() }.filter { it in 6000..6999 }.maxOrNull() ?: 0) + 1
+        if (next > 6999) throw IllegalStateException("Too many expense types")
+        val acc = AccountEntity(
+            UUID.randomUUID().toString(), bizId, next.toString(), clean,
+            AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = false
+        )
+        accountDao.insertAccount(acc)
+        acc
+    }
+
+    /** Money that came in that is not a sale: income, the owner's own money, or a loan. */
+    suspend fun recordMoneyIn(
+        source: MoneyInSource,
+        amount: Money,
+        toAccountCode: String,
+        who: String,
+        note: String
+    ): Result<JournalEntryEntity> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        if (amount <= Money.ZERO) throw IllegalArgumentException("Enter an amount above zero")
+        val bizId = getActiveBusinessId()
+        ensureDefaultAccounts(bizId)
+        val to = accountDao.getAccountByCode(toAccountCode, bizId) ?: throw IllegalStateException("Account missing")
+        val from = accountDao.getAccountByCode(source.accountCode, bizId) ?: throw IllegalStateException("Account missing")
+        val detail = listOf(who.trim(), note.trim()).filter { it.isNotBlank() }.joinToString(" - ")
+        postJournalEntry(
+            businessId = bizId,
+            date = System.currentTimeMillis(),
+            description = "Money received: ${source.label}" + if (detail.isNotBlank()) " ($detail)" else "",
+            sourceType = JournalSourceType.MONEY_IN,
+            sourceId = null,
+            side = BusinessSide.SHOP,
+            lines = listOf(
+                JournalLineItem(to.id, to.code, to.name, debit = amount),
+                JournalLineItem(from.id, from.code, from.name, credit = amount)
+            )
+        )
+    }
+
+    /** Takes back a money-in entry that was a mistake, with a balancing reversal. */
+    suspend fun reverseMoneyIn(entryId: String): Result<Unit> = runCatching {
+        checkPermission(Permission.VOID_RECORD)
+        val bizId = getActiveBusinessId()
+        database.withTransaction {
+            val entry = journalEntryDao.getEntryById(entryId, bizId) ?: throw IllegalArgumentException("Entry not found")
+            if (entry.isReversed) throw IllegalStateException("Already taken back")
+            if (entry.sourceType != JournalSourceType.MONEY_IN && entry.sourceType != JournalSourceType.CASH_ADJUSTMENT)
+                throw IllegalArgumentException("Only money received can be taken back here")
+            val lines = journalLineDao.getByEntry(entryId).mapNotNull { l ->
+                val a = accountDao.getAccountById(l.accountId, bizId) ?: return@mapNotNull null
+                JournalLineItem(a.id, a.code, a.name, debit = Money(l.creditCents), credit = Money(l.debitCents))
+            }
+            val rev = postJournalEntry(
+                bizId, System.currentTimeMillis(), "Taken back: ${entry.description}",
+                JournalSourceType.VOID_REVERSAL, entryId, entry.side, lines
+            )
+            journalEntryDao.markReversed(entryId, rev.id)
+        }
+    }
+
+    /**
+     * The count at close of day did not match the books. This records the difference so the books
+     * match what is really there. A shortage is booked as a loss, extra money as the owner's own
+     * money (or opening balance) or as other income.
+     */
+    suspend fun recordCashAdjustment(
+        accountCode: String,
+        differenceCents: Long,
+        extraAs: MoneyInSource?
+    ): Result<Unit> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        if (differenceCents == 0L) return@runCatching
+        val bizId = getActiveBusinessId()
+        ensureDefaultAccounts(bizId)
+        val acct = accountDao.getAccountByCode(accountCode, bizId) ?: throw IllegalStateException("Account missing")
+        val amount = Money(kotlin.math.abs(differenceCents))
+        if (differenceCents < 0) {
+            val loss = accountDao.getAccountByCode("6190", bizId) ?: throw IllegalStateException("Account missing")
+            postJournalEntry(
+                bizId, System.currentTimeMillis(), "Count adjustment: short on ${englishAccountName(acct.name)}",
+                JournalSourceType.CASH_ADJUSTMENT, null, BusinessSide.SHOP,
+                listOf(
+                    JournalLineItem(loss.id, loss.code, loss.name, debit = amount),
+                    JournalLineItem(acct.id, acct.code, acct.name, credit = amount)
+                )
+            )
+        } else {
+            val src = extraAs ?: MoneyInSource.OWNER
+            val from = accountDao.getAccountByCode(src.accountCode, bizId) ?: throw IllegalStateException("Account missing")
+            postJournalEntry(
+                bizId, System.currentTimeMillis(), "Count adjustment: extra on ${englishAccountName(acct.name)} (${src.label})",
+                JournalSourceType.CASH_ADJUSTMENT, null, BusinessSide.SHOP,
+                listOf(
+                    JournalLineItem(acct.id, acct.code, acct.name, debit = amount),
+                    JournalLineItem(from.id, from.code, from.name, credit = amount)
+                )
+            )
+        }
+        Unit
+    }
+
+    /** Every movement in one account, newest first, with where the money came from or went to. */
+    suspend fun getAccountActivity(accountId: String): Result<List<AccountActivityRow>> = runCatching {
+        val bizId = getActiveBusinessId()
+        val acct = accountDao.getAccountById(accountId, bizId) ?: throw IllegalArgumentException("Account not found")
+        val debitNormal = acct.category == AccountCategory.ASSET || acct.category == AccountCategory.EXPENSE
+        val lines = journalLineDao.getByAccount(accountId)
+        var running = 0L
+        val rows = ArrayList<AccountActivityRow>()
+        for (l in lines) {
+            val e = journalEntryDao.getEntryById(l.entryId, bizId) ?: continue
+            val effect = if (debitNormal) l.debitCents - l.creditCents else l.creditCents - l.debitCents
+            running += effect
+            val others = journalLineDao.getByEntry(l.entryId).filter { it.accountId != accountId }
+                .mapNotNull { accountDao.getAccountById(it.accountId, bizId)?.name }.distinct()
+            rows.add(AccountActivityRow(e.id, e.date, e.entryNumber, e.description, e.sourceType, Money(effect), others, Money(running)))
+        }
+        rows.reversed()
     }
 
     suspend fun seedDemoData(type: BusinessType? = null) {

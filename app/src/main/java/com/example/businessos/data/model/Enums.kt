@@ -129,6 +129,8 @@ enum class JournalSourceType {
     LOAN_DISBURSEMENT,
     LOAN_REPAYMENT,
     TRANSFER,
+    MONEY_IN,
+    CASH_ADJUSTMENT,
     MANUAL
 }
 

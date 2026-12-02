@@ -35,11 +35,19 @@ object DefaultAccounts {
 
         // Operating Expenses (6000 - 6999)
         AccountEntity(UUID.randomUUID().toString(), businessId, "6010", "Rent Expense (Kodi ya Chumba/Kibanda)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
-        AccountEntity(UUID.randomUUID().toString(), businessId, "6020", "Electricity & Water (Umeme/Tokeni & Maji)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6020", "Water & Utilities (Maji, Umeme na Huduma)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
         AccountEntity(UUID.randomUUID().toString(), businessId, "6030", "Salaries & Wages (Mishahara & Vibaruwa)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
         AccountEntity(UUID.randomUUID().toString(), businessId, "6040", "Transport & Delivery (Nauli & Usafiri)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
         AccountEntity(UUID.randomUUID().toString(), businessId, "6050", "Meals & Staff Lunch (Chakula)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
         AccountEntity(UUID.randomUUID().toString(), businessId, "6060", "Depreciation Expense (Uchakavu wa Vifaa)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
-        AccountEntity(UUID.randomUUID().toString(), businessId, "6070", "General & Miscellaneous (Matumizi Mengineyo)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true)
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6070", "General & Miscellaneous (Matumizi Mengineyo)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6080", "Office Supplies (Vifaa vya Ofisi)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6090", "Office Expenses (Matumizi ya Ofisi)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6100", "Repairs & Maintenance (Matengenezo)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6110", "Airtime & Internet (Airtime na Intaneti)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6120", "Licences & Permits (Leseni na Vibali)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6130", "Marketing & Advertising (Matangazo)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6140", "Bank & M-Pesa Charges (Ada za Benki na M-Pesa)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true),
+        AccountEntity(UUID.randomUUID().toString(), businessId, "6190", "Cash Shortage (Upungufu wa Pesa)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE, isSystemAccount = true)
     )
 }

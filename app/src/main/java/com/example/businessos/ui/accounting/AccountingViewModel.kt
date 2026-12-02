@@ -107,7 +107,7 @@ class AccountingViewModel(
             totalPayables = Money.ZERO,
             mpesaSales = mpesa,
             cashSales = cash,
-            recentExpenses = expensesList.take(5),
+            recentExpenses = expensesList.take(60),
             userRole = sess?.activeRole,
             businessName = sess?.activeBusinessName ?: "BusinessOS"
         )
@@ -133,11 +133,60 @@ class AccountingViewModel(
         viewModelScope.launch {
             val res = repository.recordExpense(category, title, amount, method, note)
             res.onSuccess {
-                _userMessage.value = "Matumizi yamehifadhiwa: ${it.expenseNumber}"
+                _userMessage.value = AppLanguageManager.tr("Expense saved: ${it.expenseNumber}", "Matumizi yamehifadhiwa: ${it.expenseNumber}")
                 refreshReports()
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
+        }
+    }
+
+    fun createExpenseCategory(name: String, onCreated: (AccountEntity) -> Unit) {
+        viewModelScope.launch {
+            repository.createExpenseCategory(name).onSuccess {
+                onCreated(it)
+            }.onFailure {
+                _userMessage.value = it.localizedMessage ?: "Could not add"
+            }
+        }
+    }
+
+    fun recordMoneyIn(source: MoneyInSource, amount: Money, toCode: String, who: String, note: String) {
+        viewModelScope.launch {
+            repository.recordMoneyIn(source, amount, toCode, who, note).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("${amount.formatted} received and recorded", "${amount.formatted} imepokelewa na kurekodiwa")
+                refreshReports()
+            }.onFailure {
+                _userMessage.value = it.localizedMessage ?: "Error"
+            }
+        }
+    }
+
+    fun reverseMoneyIn(entryId: String) {
+        viewModelScope.launch {
+            repository.reverseMoneyIn(entryId).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("Taken back", "Imerudishwa")
+                refreshReports()
+            }.onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
+        }
+    }
+
+    fun adjustCount(accountCode: String, differenceCents: Long, extraAs: MoneyInSource?) {
+        viewModelScope.launch {
+            repository.recordCashAdjustment(accountCode, differenceCents, extraAs).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("Books now match your count", "Vitabu sasa vinalingana na hesabu yako")
+                refreshReports()
+            }.onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
+        }
+    }
+
+    private val _activity = MutableStateFlow<List<AccountActivityRow>>(emptyList())
+    val activity: StateFlow<List<AccountActivityRow>> = _activity.asStateFlow()
+
+    fun loadActivity(accountId: String) {
+        _activity.value = emptyList()
+        viewModelScope.launch {
+            repository.getAccountActivity(accountId).onSuccess { _activity.value = it }
         }
     }
 
@@ -145,10 +194,10 @@ class AccountingViewModel(
         viewModelScope.launch {
             val res = repository.deleteExpense(id)
             res.onSuccess {
-                _userMessage.value = "Matumizi yamefutwa"
+                _userMessage.value = AppLanguageManager.tr("Expense deleted", "Matumizi yamefutwa")
                 refreshReports()
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
         }
     }
@@ -167,10 +216,10 @@ class AccountingViewModel(
                 items = items
             )
             res.onSuccess {
-                _userMessage.value = "Ankara ${it.invoiceNumber} imetolewa"
+                _userMessage.value = AppLanguageManager.tr("Invoice ${it.invoiceNumber} issued", "Ankara ${it.invoiceNumber} imetolewa")
                 refreshReports()
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
         }
     }
@@ -188,7 +237,7 @@ class AccountingViewModel(
                 _userMessage.value = AppLanguageManager.tr("Payment of ${amount.formatted} recorded", "Malipo ya ${amount.formatted} yamerekodiwa")
                 refreshReports()
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
         }
     }
@@ -199,7 +248,7 @@ class AccountingViewModel(
             res.onSuccess {
                 _userMessage.value = AppLanguageManager.tr("Supplier ${it.name} added", "Msambazaji ${it.name} ameongezwa")
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
         }
     }
@@ -214,10 +263,10 @@ class AccountingViewModel(
         viewModelScope.launch {
             val res = repository.recordAccountTransfer(fromAccountCode, toAccountCode, amount, reference, description)
             res.onSuccess {
-                _userMessage.value = "Uhamisho wa ${amount.formatted} umekamilika"
+                _userMessage.value = AppLanguageManager.tr("Moved ${amount.formatted}", "Uhamisho wa ${amount.formatted} umekamilika")
                 refreshReports()
             }.onFailure {
-                _userMessage.value = "Hitilafu: ${it.localizedMessage}"
+                _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
         }
     }

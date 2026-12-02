@@ -146,6 +146,7 @@ class PosViewModel(
         category: String? = null,
         unit: String = "pcs",
         sizes: List<com.example.businessos.data.model.SizeSpec> = emptyList(),
+        paidFromCode: String = "3010",
         onItemCreated: ((ItemEntity) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -159,7 +160,8 @@ class PosViewModel(
                 costPrice = cost,
                 category = category,
                 unit = unit,
-                sizes = sizes
+                sizes = sizes,
+                paidFromCode = paidFromCode
             )
             result.onSuccess {
                 _successMessage.value = com.example.businessos.ui.util.AppLanguageManager.tr("${it.name} added to stock", "Bidhaa ${it.name} imeongezwa dukani")

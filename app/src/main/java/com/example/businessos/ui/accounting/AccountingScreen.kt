@@ -60,7 +60,10 @@ fun AccountingScreen(
     var selectedTab by remember { mutableStateOf(0) }
     val tabTitles = listOf(com.example.businessos.ui.util.AppLanguageManager.tr("Cashbook","Daftari la pesa"), com.example.businessos.ui.util.AppLanguageManager.tr("Invoices","Ankara"), com.example.businessos.ui.util.AppLanguageManager.tr("Suppliers","Wasambazaji"), com.example.businessos.ui.util.AppLanguageManager.tr("Ledger","Leja"), com.example.businessos.ui.util.AppLanguageManager.tr("Reports","Ripoti"), com.example.businessos.ui.util.AppLanguageManager.tr("Close the day","Funga siku"))
 
-    var showAddExpenseDialog by remember { mutableStateOf(false) }
+    var expenseForm by remember { mutableStateOf<FormPrefill?>(null) }
+    var receiveForm by remember { mutableStateOf<FormPrefill?>(null) }
+    var detailAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    val activity by viewModel.activity.collectAsState()
     var showCreateInvoiceDialog by remember { mutableStateOf(false) }
     var showAddSupplierDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -123,13 +126,22 @@ fun AccountingScreen(
         floatingActionButton = {
             when (selectedTab) {
                 0 -> {
-                    ExtendedFloatingActionButton(
-                        onClick = { showAddExpenseDialog = true },
-                        containerColor = Color(0xFFEF4444),
-                        contentColor = Color.White,
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text(AppLanguageManager.tr("Add expense", "Rekodi matumizi"), fontWeight = FontWeight.Bold) }
-                    )
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ExtendedFloatingActionButton(
+                            onClick = { receiveForm = FormPrefill() },
+                            containerColor = StatusGreen,
+                            contentColor = Color.White,
+                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                            text = { Text(AppLanguageManager.tr("Receive money", "Pokea pesa"), fontWeight = FontWeight.Bold) }
+                        )
+                        ExtendedFloatingActionButton(
+                            onClick = { expenseForm = FormPrefill() },
+                            containerColor = Color(0xFFEF4444),
+                            contentColor = Color.White,
+                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                            text = { Text(AppLanguageManager.tr("Add expense", "Rekodi matumizi"), fontWeight = FontWeight.Bold) }
+                        )
+                    }
                 }
                 1 -> {
                     ExtendedFloatingActionButton(
@@ -171,6 +183,7 @@ fun AccountingScreen(
             when (selectedTab) {
                 0 -> CashbookTab(
                     uiState = uiState,
+                    accounts = accounts,
                     onDeleteExpense = { viewModel.deleteExpense(it) }
                 )
                 1 -> InvoicesTab(
@@ -182,7 +195,9 @@ fun AccountingScreen(
                 )
                 3 -> GeneralLedgerTab(
                     accounts = accounts,
-                    journalEntries = journalEntries
+                    journalEntries = journalEntries,
+                    onOpenAccount = { detailAccount = it; viewModel.loadActivity(it.id) },
+                    onTakeBack = { viewModel.reverseMoneyIn(it) }
                 )
                 4 -> ReportsTab(
                     pnl = pnlReport,
@@ -195,21 +210,43 @@ fun AccountingScreen(
                 5 -> DailyCashUpTab(
                     sales = sales,
                     expenses = expenses,
-                    businessName = uiState.businessName
+                    accounts = accounts,
+                    onAdjust = { code, diff, extra -> viewModel.adjustCount(code, diff, extra) },
+                    onAddExpense = { expenseForm = it },
+                    onReceiveMoney = { receiveForm = it }
                 )
             }
         }
     }
 
     // Dialogs
-    if (showAddExpenseDialog) {
-        AddExpenseDialog(
-            onDismiss = { showAddExpenseDialog = false },
+    expenseForm?.let { pre ->
+        AddExpenseForm(
+            accounts = accounts,
+            prefill = pre,
+            onCreateType = { name, done -> viewModel.createExpenseCategory(name, done) },
+            onDismiss = { expenseForm = null },
             onConfirm = { cat, title, amount, method, note ->
                 viewModel.recordExpense(cat, title, amount, method, note)
-                showAddExpenseDialog = false
+                expenseForm = null
             }
         )
+    }
+
+    receiveForm?.let { pre ->
+        ReceiveMoneyForm(
+            prefill = pre,
+            onDismiss = { receiveForm = null },
+            onConfirm = { source, amount, toCode, who, note ->
+                viewModel.recordMoneyIn(source, amount, toCode, who, note)
+                receiveForm = null
+            }
+        )
+    }
+
+    detailAccount?.let { acc ->
+        val fresh = accounts.firstOrNull { it.id == acc.id } ?: acc
+        AccountDetailForm(account = fresh, rows = activity, onDismiss = { detailAccount = null })
     }
 
     if (showCreateInvoiceDialog) {
@@ -255,12 +292,17 @@ fun AccountingScreen(
     }
 }
 
+/** The readable name of an expense's type: the account for a code, or the word an older record kept. */
+private fun expenseTypeName(category: String, accounts: List<AccountEntity>): String =
+    accounts.firstOrNull { it.code == category }?.let { displayAccountName(it.name) } ?: category
+
 // ==========================================
 // TAB 1: CASHBOOK
 // ==========================================
 @Composable
 private fun CashbookTab(
     uiState: AccountingUiState,
+    accounts: List<AccountEntity>,
     onDeleteExpense: (String) -> Unit
 ) {
     LazyColumn(
@@ -280,7 +322,7 @@ private fun CashbookTab(
 
         item {
             Text(
-                "MATUMIZI YA HIVI MAJUZI (RECENT EXPENSES)",
+                AppLanguageManager.tr("RECENT EXPENSES", "MATUMIZI YA HIVI MAJUZI"),
                 style = MaterialTheme.typography.labelSmall,
                 color = AmberAccent,
                 fontWeight = FontWeight.Bold,
@@ -306,7 +348,7 @@ private fun CashbookTab(
             }
         } else {
             items(uiState.recentExpenses, key = { it.id }) { expense ->
-                ExpenseRowItem(expense = expense, onDelete = { onDeleteExpense(expense.id) })
+                ExpenseRowItem(expense = expense, typeName = expenseTypeName(expense.category, accounts), onDelete = { onDeleteExpense(expense.id) })
             }
         }
 
@@ -387,7 +429,7 @@ private fun CashbookHeroCard(
 }
 
 @Composable
-private fun ExpenseRowItem(expense: ExpenseEntity, onDelete: () -> Unit) {
+private fun ExpenseRowItem(expense: ExpenseEntity, typeName: String, onDelete: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = CardBackground),
@@ -402,7 +444,7 @@ private fun ExpenseRowItem(expense: ExpenseEntity, onDelete: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(expense.title.ifBlank { expense.category }, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
                 Text(
-                    "${expense.category} • ${prettyEnum(expense.paymentMethod.name)}",
+                    "$typeName • ${prettyEnum(expense.paymentMethod.name)}",
                     color = TextSecondary,
                     fontSize = 14.sp
                 )
@@ -621,7 +663,9 @@ private fun SuppliersTab(
 @Composable
 private fun GeneralLedgerTab(
     accounts: List<AccountEntity>,
-    journalEntries: List<JournalEntryEntity>
+    journalEntries: List<JournalEntryEntity>,
+    onOpenAccount: (AccountEntity) -> Unit,
+    onTakeBack: (String) -> Unit
 ) {
     var viewSubTab by remember { mutableStateOf(0) }
     val sdf = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
@@ -637,7 +681,7 @@ private fun GeneralLedgerTab(
         if (viewSubTab == 0) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(accounts, key = { it.id }) { acc ->
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenAccount(acc) }, colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("${acc.code} • ${displayAccountName(acc.name)}", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
@@ -662,6 +706,11 @@ private fun GeneralLedgerTab(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(AppLanguageManager.tr("Type: ${prettyEnum(entry.sourceType.name)}", "Aina: ${prettyEnum(entry.sourceType.name)}"), color = TextSecondary, fontSize = 12.sp)
                                 Text(AppLanguageManager.tr("Total: ${Money(entry.totalDebitCents).formatted}", "Jumla: ${Money(entry.totalDebitCents).formatted}"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
+                            }
+                            if (entry.isReversed) {
+                                Text(AppLanguageManager.tr("Taken back", "Imerudishwa"), color = TextMuted, fontSize = 12.sp)
+                            } else if (entry.sourceType == JournalSourceType.MONEY_IN || entry.sourceType == JournalSourceType.CASH_ADJUSTMENT) {
+                                TextButton(onClick = { onTakeBack(entry.id) }) { Text(AppLanguageManager.tr("Take back (mistake)", "Rudisha (kosa)")) }
                             }
                         }
                     }
@@ -913,223 +962,8 @@ private fun AgeingAnalysisView(
 }
 
 // ==========================================
-// TAB 6: DAILY CASH-UP
-// ==========================================
-@Composable
-private fun DailyCashUpTab(
-    sales: List<SaleEntity>,
-    expenses: List<ExpenseEntity>,
-    businessName: String
-) {
-    val calendar = Calendar.getInstance()
-    calendar.set(Calendar.HOUR_OF_DAY, 0)
-    calendar.set(Calendar.MINUTE, 0)
-    calendar.set(Calendar.SECOND, 0)
-    calendar.set(Calendar.MILLISECOND, 0)
-    val startOfToday = calendar.timeInMillis
-
-    val todaySales = sales.filter { it.createdAt >= startOfToday }
-    val todayExpenses = expenses.filter { it.createdAt >= startOfToday }
-
-    val expectedCashSales = Money(todaySales.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.totalCents })
-    val expectedMpesaSales = Money(todaySales.filter { it.paymentMethod == PaymentMethod.MPESA }.sumOf { it.totalCents })
-    val cashExpenses = Money(todayExpenses.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountCents })
-    val expectedCashInDrawer = (expectedCashSales - cashExpenses).coerceAtLeast(Money.ZERO)
-
-    var countedCashStr by remember { mutableStateOf("") }
-    var actualMpesaStr by remember { mutableStateOf("") }
-
-    val countedCash = Money.parseOrZero(countedCashStr)
-    val actualMpesa = Money.parseOrZero(actualMpesaStr)
-
-    val cashDiff = countedCash - expectedCashInDrawer
-    val mpesaDiff = actualMpesa - expectedMpesaSales
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = AppLanguageManager.tr("Close the day", "Funga siku"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = StatusBlue,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = AppLanguageManager.tr("Compare the cash in your drawer and your M-Pesa balance with today's sales.", "Linganisha pesa taslimu kwenye droo na salio la M-Pesa na mauzo ya leo."),
-                        fontSize = 14.sp,
-                        color = TextSecondary
-                    )
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardBackground),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(AppLanguageManager.tr("1. Today in the app", "1. Hali ya leo kwenye programu"), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 15.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("Cash sales:", "Mauzo ya taslimu:"), color = TextSecondary, fontSize = 14.sp)
-                        Text(expectedCashSales.formatted, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("Cash spent:", "Matumizi ya taslimu:"), color = StatusRed, fontSize = 14.sp)
-                        Text("- ${cashExpenses.formatted}", color = StatusRed, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(CardBorder))
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("Cash that should be in the drawer:", "Pesa inayotakiwa drooni:"), color = AmberAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(expectedCashInDrawer.formatted, color = AmberAccent, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(AppLanguageManager.tr("M-Pesa sales expected:", "Mauzo ya M-Pesa yanayotarajiwa:"), color = TealAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text(expectedMpesaSales.formatted, color = TealAccent, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardBackground),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(AppLanguageManager.tr("2. Count what you have now", "2. Hesabu ulichonacho sasa"), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 15.sp)
-                    Spacer(Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = countedCashStr,
-                        onValueChange = { countedCashStr = it },
-                        label = { Text(AppLanguageManager.tr("Cash you counted (KSh)", "Pesa taslimu ulizohesabu (KSh)")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = actualMpesaStr,
-                        onValueChange = { actualMpesaStr = it },
-                        label = { Text(AppLanguageManager.tr("Real M-Pesa till balance (KSh)", "Salio halisi la M-Pesa till (KSh)")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        if (countedCashStr.isNotBlank() || actualMpesaStr.isNotBlank()) {
-            item {
-                val isBalanced = cashDiff == Money.ZERO && (actualMpesaStr.isBlank() || mpesaDiff == Money.ZERO)
-                val isShortage = cashDiff < Money.ZERO || mpesaDiff < Money.ZERO
-
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isBalanced) StatusGreen.copy(alpha = 0.12f) else if (isShortage) StatusRed.copy(alpha = 0.10f) else AmberAccent.copy(alpha = 0.12f)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (isBalanced) StatusGreen else if (isShortage) StatusRed else AmberAccent),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                if (isBalanced) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = if (isBalanced) StatusGreen else if (isShortage) StatusRed else AmberAccent
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (isBalanced) AppLanguageManager.tr("Everything matches", "Hesabu zimelingana kikamilifu") else if (isShortage) AppLanguageManager.tr("Warning: money is short", "Tahadhari: kuna upungufu") else AppLanguageManager.tr("There is extra money", "Kuna ziada ya pesa"),
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                                fontSize = 14.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(72.dp)) }
-    }
-}
-
-// ==========================================
 // DIALOGS
 // ==========================================
-
-@Composable
-private fun AddExpenseDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (category: String, title: String, amount: Money, method: PaymentMethod, note: String) -> Unit
-) {
-    var category by remember { mutableStateOf("Rent") }
-    var title by remember { mutableStateOf("") }
-    var amountStr by remember { mutableStateOf("") }
-    var method by remember { mutableStateOf(PaymentMethod.CASH) }
-    var note by remember { mutableStateOf("") }
-
-    val categories = listOf("Rent", "Utilities", "Salaries", "Transport", "Meals", "General")
-
-    FullScreenForm(
-        onDismissRequest = onDismiss,
-        title = { Text(AppLanguageManager.tr("Add expense", "Rekodi matumizi"), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(AppLanguageManager.tr("What was it for", "Matumizi ya nini")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text(AppLanguageManager.tr("Amount (KSh)", "Kiasi (KSh)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-
-                Text(AppLanguageManager.tr("Type of expense:", "Aina ya gharama:"), fontSize = 14.sp, color = TextSecondary)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    categories.take(3).forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat, fontSize = 12.sp) })
-                    }
-                }
-
-                Text(AppLanguageManager.tr("Paid with:", "Njia ya malipo:"), fontSize = 14.sp, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = method == PaymentMethod.CASH, onClick = { method = PaymentMethod.CASH }, label = { Text(AppLanguageManager.tr("Cash", "Taslimu")) })
-                    FilterChip(selected = method == PaymentMethod.MPESA, onClick = { method = PaymentMethod.MPESA }, label = { Text("M-Pesa") })
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val money = Money.parseOrZero(amountStr)
-                    if (title.isNotBlank() && money > Money.ZERO) {
-                        onConfirm(category, title, money, method, note)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
-            ) { Text(AppLanguageManager.tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(AppLanguageManager.tr("Cancel", "Ghairi")) } }
-    )
-}
 
 @Composable
 private fun CreateInvoiceDialog(
