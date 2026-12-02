@@ -2,6 +2,7 @@ package com.example.businessos.ui.accounting
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.composed
@@ -33,8 +34,11 @@ import java.util.*
 /** Prefill for the expense and money-received forms, used when "Close the day" hands over. */
 data class FormPrefill(val amount: String = "", val accountCode: String = "1010")
 
-private val payChoices
-    get() = listOf("1010" to tr("Cash", "Taslimu"), "1020" to "M-Pesa", "1030" to tr("Bank", "Benki"))
+/** Cash, M-Pesa and every bank account the business has. */
+private fun payChoicesFor(accounts: List<AccountEntity>): List<Pair<String, String>> =
+    listOf("1010" to tr("Cash", "Taslimu"), "1020" to "M-Pesa") +
+        accounts.filter { it.category == AccountCategory.ASSET && it.code.length == 4 && it.code.toIntOrNull() in 1030..1099 }
+            .sortedBy { it.code }.map { it.code to displayAccountName(it.name) }
 
 private fun methodFor(code: String) = when (code) {
     "1020" -> PaymentMethod.MPESA
@@ -55,7 +59,7 @@ fun AddExpenseForm(
     prefill: FormPrefill,
     onCreateType: (String, (AccountEntity) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (categoryCode: String, title: String, amount: Money, method: PaymentMethod, note: String) -> Unit
+    onConfirm: (categoryCode: String, title: String, amount: Money, method: PaymentMethod, note: String, paidFromCode: String) -> Unit
 ) {
     var category by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
@@ -92,8 +96,8 @@ fun AddExpenseForm(
                 }
 
                 Text(tr("Paid from:", "Ulilipa kutoka:"), fontSize = 14.sp, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    payChoices.forEach { (code, label) ->
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    payChoicesFor(accounts).forEach { (code, label) ->
                         FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
                     }
                 }
@@ -103,7 +107,7 @@ fun AddExpenseForm(
         confirmButton = {
             Button(
                 enabled = title.isNotBlank() && money > Money.ZERO && category != null,
-                onClick = { onConfirm(category!!, title, money, methodFor(payCode), note) },
+                onClick = { onConfirm(category!!, title, money, methodFor(payCode), note, payCode) },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
             ) { Text(tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
         },
@@ -113,6 +117,7 @@ fun AddExpenseForm(
 
 @Composable
 fun ReceiveMoneyForm(
+    accounts: List<AccountEntity>,
     prefill: FormPrefill,
     onDismiss: () -> Unit,
     onConfirm: (source: MoneyInSource, amount: Money, toCode: String, who: String, note: String) -> Unit
@@ -141,8 +146,8 @@ fun ReceiveMoneyForm(
                     if (source == s) Text(help, fontSize = 12.sp, color = TextMuted)
                 }
                 Text(tr("It went into:", "Imeingia kwenye:"), fontSize = 14.sp, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    payChoices.forEach { (code, label) ->
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    payChoicesFor(accounts).forEach { (code, label) ->
                         FilterChip(selected = toCode == code, onClick = { toCode = code }, label = { Text(label) })
                     }
                 }
@@ -383,4 +388,26 @@ private fun DifferenceCard(
             }
         }
     }
+}
+
+
+@Composable
+fun AddBankForm(onDismiss: () -> Unit, onConfirm: (name: String, balance: Money) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var balance by remember { mutableStateOf("") }
+    FullScreenForm(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Add a bank", "Ongeza benki"), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(tr("Bank name (e.g. Equity, KCB)", "Jina la benki (mf. Equity, KCB)")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = balance, onValueChange = { balance = it }, singleLine = true, label = { Text(tr("Balance in the bank today (KSh)", "Salio la benki leo (KSh)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                Text(tr("The balance counts as your own money put into the business. After this, you can choose this bank when you pay, receive or move money.", "Salio linahesabiwa kama pesa zako ulizoweka kwenye biashara. Baada ya hapo unaweza kuchagua benki hii unapolipa, kupokea au kuhamisha pesa."), color = TextMuted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank(), onClick = { onConfirm(name, Money.parseOrZero(balance)) }) { Text(tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } }
+    )
 }

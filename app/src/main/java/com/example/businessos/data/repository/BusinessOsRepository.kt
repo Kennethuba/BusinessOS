@@ -1166,7 +1166,8 @@ class BusinessOsRepository(
         amount: Money,
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         notes: String? = null,
-        side: BusinessSide = BusinessSide.SHOP
+        side: BusinessSide = BusinessSide.SHOP,
+        paidFromCode: String? = null
     ): Result<ExpenseEntity> = runCatching {
         checkPermission(Permission.RECORD_EXPENSE)
         val bizId = getActiveBusinessId()
@@ -1195,7 +1196,7 @@ class BusinessOsRepository(
 
             val expAccount = accountDao.getAccountByCode(expCode, bizId)
                 ?: throw IllegalStateException("That expense type no longer exists")
-            val cashAccount = accountDao.getAccountByCode(payAccountCode(paymentMethod), bizId)
+            val cashAccount = accountDao.getAccountByCode(paidFromCode ?: payAccountCode(paymentMethod), bizId)
                 ?: throw IllegalStateException("The account you paid from is missing")
 
             if (amount > Money.ZERO) {
@@ -1235,7 +1236,11 @@ class BusinessOsRepository(
             // Balanced reversal of the original posting (debit cash, credit expense)
             val amount = Money(expense.amountCents)
             val expAccount = accountDao.getAccountByCode(expenseAccountCode(expense.category), bizId)
-            val cashAccount = accountDao.getAccountByCode(payAccountCode(expense.paymentMethod), bizId)
+            // Put the money back into whichever account it was really paid from.
+            val originalPaidFrom = journalEntryDao.getBySource(bizId, JournalSourceType.EXPENSE, expenseId).firstOrNull()
+                ?.let { en -> journalLineDao.getByEntry(en.id).firstOrNull { it.creditCents > 0 } }
+                ?.let { accountDao.getAccountById(it.accountId, bizId) }
+            val cashAccount = originalPaidFrom ?: accountDao.getAccountByCode(payAccountCode(expense.paymentMethod), bizId)
             if (expAccount != null && cashAccount != null && amount > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,
@@ -1785,6 +1790,40 @@ class BusinessOsRepository(
                 expenseDao.setCategory(e.id, code)
             }
         }
+    }
+
+    /** Adds another bank account (code 1031 to 1099) with the balance it has today. */
+    suspend fun createBankAccount(name: String, openingBalance: Money): Result<AccountEntity> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        val bizId = getActiveBusinessId()
+        ensureDefaultAccounts(bizId)
+        val clean = name.trim()
+        if (clean.isBlank()) throw IllegalArgumentException("Type the bank's name")
+        if (openingBalance < Money.ZERO) throw IllegalArgumentException("The balance cannot be negative")
+        val accounts = accountDao.getAccounts(bizId)
+        if (accounts.any { it.code in "1030".."1099" && it.code.length == 4 && englishAccountName(it.name).equals(clean, ignoreCase = true) })
+            throw IllegalArgumentException("You already have a bank called $clean")
+        val next = (accounts.mapNotNull { it.code.toIntOrNull() }.filter { it in 1030..1099 }.maxOrNull() ?: 1029) + 1
+        if (next > 1099) throw IllegalStateException("Too many bank accounts")
+        val acc = AccountEntity(
+            UUID.randomUUID().toString(), bizId, next.toString(), clean,
+            AccountCategory.ASSET, AccountSubCategory.CURRENT_ASSET, isSystemAccount = false
+        )
+        database.withTransaction {
+            accountDao.insertAccount(acc)
+            val capital = accountDao.getAccountByCode("3010", bizId)
+            if (openingBalance > Money.ZERO && capital != null) {
+                postJournalEntry(
+                    bizId, System.currentTimeMillis(), "Opening balance: $clean",
+                    JournalSourceType.MONEY_IN, null, BusinessSide.SHOP,
+                    listOf(
+                        JournalLineItem(acc.id, acc.code, acc.name, debit = openingBalance),
+                        JournalLineItem(capital.id, capital.code, capital.name, credit = openingBalance)
+                    )
+                )
+            }
+        }
+        acc
     }
 
     /** Adds a new expense type of the user's own. */

@@ -128,16 +128,26 @@ class AccountingViewModel(
         title: String,
         amount: Money,
         method: PaymentMethod,
-        note: String
+        note: String,
+        paidFromCode: String? = null
     ) {
         viewModelScope.launch {
-            val res = repository.recordExpense(category, title, amount, method, note)
+            val res = repository.recordExpense(category, title, amount, method, note, paidFromCode = paidFromCode)
             res.onSuccess {
                 _userMessage.value = AppLanguageManager.tr("Expense saved: ${it.expenseNumber}", "Matumizi yamehifadhiwa: ${it.expenseNumber}")
                 refreshReports()
             }.onFailure {
                 _userMessage.value = it.localizedMessage ?: AppLanguageManager.tr("Something went wrong", "Hitilafu imetokea")
             }
+        }
+    }
+
+    fun createBank(name: String, balance: Money) {
+        viewModelScope.launch {
+            repository.createBankAccount(name, balance).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("${it.name} added", "${it.name} imeongezwa")
+                refreshReports()
+            }.onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
         }
     }
 

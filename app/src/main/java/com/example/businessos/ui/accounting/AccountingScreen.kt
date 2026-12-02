@@ -11,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +63,7 @@ fun AccountingScreen(
     val tabTitles = listOf(com.example.businessos.ui.util.AppLanguageManager.tr("Cashbook","Daftari la pesa"), com.example.businessos.ui.util.AppLanguageManager.tr("Invoices","Ankara"), com.example.businessos.ui.util.AppLanguageManager.tr("Suppliers","Wasambazaji"), com.example.businessos.ui.util.AppLanguageManager.tr("Ledger","Leja"), com.example.businessos.ui.util.AppLanguageManager.tr("Reports","Ripoti"), com.example.businessos.ui.util.AppLanguageManager.tr("Close the day","Funga siku"))
 
     var expenseForm by remember { mutableStateOf<FormPrefill?>(null) }
+    var showAddBank by remember { mutableStateOf(false) }
     var receiveForm by remember { mutableStateOf<FormPrefill?>(null) }
     var detailAccount by remember { mutableStateOf<AccountEntity?>(null) }
     val activity by viewModel.activity.collectAsState()
@@ -162,13 +165,22 @@ fun AccountingScreen(
                     )
                 }
                 3 -> {
-                    ExtendedFloatingActionButton(
-                        onClick = { showTransferDialog = true },
-                        containerColor = TealAccent,
-                        contentColor = Color.White,
-                        icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null) },
-                        text = { Text(AppLanguageManager.tr("Move money", "Hamisha pesa"), fontWeight = FontWeight.Bold) }
-                    )
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ExtendedFloatingActionButton(
+                            onClick = { showAddBank = true },
+                            containerColor = AmberAccent,
+                            contentColor = TextOnAccent,
+                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                            text = { Text(AppLanguageManager.tr("Add bank", "Ongeza benki"), fontWeight = FontWeight.Bold) }
+                        )
+                        ExtendedFloatingActionButton(
+                            onClick = { showTransferDialog = true },
+                            containerColor = TealAccent,
+                            contentColor = Color.White,
+                            icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null) },
+                            text = { Text(AppLanguageManager.tr("Move money", "Hamisha pesa"), fontWeight = FontWeight.Bold) }
+                        )
+                    }
                 }
                 else -> {}
             }
@@ -226,8 +238,8 @@ fun AccountingScreen(
             prefill = pre,
             onCreateType = { name, done -> viewModel.createExpenseCategory(name, done) },
             onDismiss = { expenseForm = null },
-            onConfirm = { cat, title, amount, method, note ->
-                viewModel.recordExpense(cat, title, amount, method, note)
+            onConfirm = { cat, title, amount, method, note, paidFrom ->
+                viewModel.recordExpense(cat, title, amount, method, note, paidFrom)
                 expenseForm = null
             }
         )
@@ -235,12 +247,20 @@ fun AccountingScreen(
 
     receiveForm?.let { pre ->
         ReceiveMoneyForm(
+            accounts = accounts,
             prefill = pre,
             onDismiss = { receiveForm = null },
             onConfirm = { source, amount, toCode, who, note ->
                 viewModel.recordMoneyIn(source, amount, toCode, who, note)
                 receiveForm = null
             }
+        )
+    }
+
+    if (showAddBank) {
+        AddBankForm(
+            onDismiss = { showAddBank = false },
+            onConfirm = { name, bal -> viewModel.createBank(name, bal); showAddBank = false }
         )
     }
 
@@ -1052,13 +1072,15 @@ private fun AccountTransferDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(AppLanguageManager.tr("Choose accounts:", "Chagua akaunti:"), fontSize = 14.sp, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = fromCode == "1020", onClick = { fromCode = "1020" }, label = { Text(AppLanguageManager.tr("From: M-Pesa", "Kutoka: M-Pesa")) })
-                    FilterChip(selected = fromCode == "1010", onClick = { fromCode = "1010" }, label = { Text(AppLanguageManager.tr("From: Cash", "Kutoka: Taslimu")) })
+                val moneyAccounts = accounts.filter { it.category == AccountCategory.ASSET && it.code.toIntOrNull() in 1010..1099 }
+                    .sortedBy { it.code }
+                Text(AppLanguageManager.tr("From:", "Kutoka:"), fontSize = 13.sp, color = TextMuted)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    moneyAccounts.forEach { a -> FilterChip(selected = fromCode == a.code, onClick = { fromCode = a.code }, label = { Text(displayAccountName(a.name)) }) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = toCode == "1030", onClick = { toCode = "1030" }, label = { Text(AppLanguageManager.tr("To: Bank", "Kwenda: Benki")) })
-                    FilterChip(selected = toCode == "1010", onClick = { toCode = "1010" }, label = { Text(AppLanguageManager.tr("To: Cash", "Kwenda: Taslimu")) })
+                Text(AppLanguageManager.tr("To:", "Kwenda:"), fontSize = 13.sp, color = TextMuted)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    moneyAccounts.forEach { a -> FilterChip(selected = toCode == a.code, onClick = { toCode = a.code }, label = { Text(displayAccountName(a.name)) }) }
                 }
                 OutlinedTextField(
                     value = amountStr,

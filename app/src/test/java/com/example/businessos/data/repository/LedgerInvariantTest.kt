@@ -185,6 +185,30 @@ class LedgerInvariantTest {
     }
 
     @Test
+    fun extraBankAccountsWorkForPayingReceivingAndMoving() = runBlocking {
+        val equity = repo.createBankAccount("Equity", Money(80_000)).getOrThrow()
+        assertEquals("1031", equity.code)
+        val kcb = repo.createBankAccount("KCB", Money.ZERO).getOrThrow()
+        assertEquals("1032", kcb.code)
+        assertTrue(repo.createBankAccount("equity", Money.ZERO).isFailure)
+        assertEquals(80_000L, balanceOf("1031"))
+        assertBooksBalance()
+
+        // Pay an expense from the new bank, then void it: the money goes back to that bank.
+        val exp = repo.recordExpense("6020", "Water", Money(5_000), PaymentMethod.BANK, "", paidFromCode = "1031").getOrThrow()
+        assertEquals(75_000L, balanceOf("1031"))
+        assertEquals(0L, balanceOf("1030"))
+        assertTrue(repo.voidExpense(exp.id, "mistake").isSuccess)
+        assertEquals(80_000L, balanceOf("1031"))
+
+        assertTrue(repo.recordMoneyIn(MoneyInSource.INCOME, Money(9_000), "1032", "", "").isSuccess)
+        assertTrue(repo.recordAccountTransfer("1031", "1032", Money(10_000), null, null).isSuccess)
+        assertEquals(70_000L, balanceOf("1031"))
+        assertEquals(19_000L, balanceOf("1032"))
+        assertBooksBalance()
+    }
+
+    @Test
     fun newBusinessOnlyHasOpeningBalances() {
         assertEquals(0L, scalar("SELECT COUNT(*) FROM items"))
         assertEquals(0L, scalar("SELECT COUNT(*) FROM customers"))
