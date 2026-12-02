@@ -452,7 +452,11 @@ class BusinessOsRepository(
             itemDao.adjustStock(itemId, bizId, quantity)
             adjustSize(itemId, bizId, sizeKey, quantity, allowCreate = true)
             if (unitCost > Money.ZERO) {
-                itemDao.updateItem(item.copy(costPriceCents = unitCost.cents, stockQty = newBalance, updatedAt = System.currentTimeMillis()))
+                // Weighted average: a 7x8 hide and a 4x8 hide bought at different prices blend into one cost per unit.
+                val avgCents = if (item.stockQty > 0L && item.costPriceCents > 0L && newBalance > 0L) {
+                    (item.costPriceCents * item.stockQty + unitCost.cents * quantity + newBalance / 2) / newBalance
+                } else unitCost.cents
+                itemDao.updateItem(item.copy(costPriceCents = avgCents, stockQty = newBalance, updatedAt = System.currentTimeMillis()))
             }
             val purchaseId = UUID.randomUUID().toString()
             stockMovementDao.insertMovement(

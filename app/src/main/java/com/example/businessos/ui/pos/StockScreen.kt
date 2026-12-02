@@ -238,6 +238,10 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
     var newSize by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf(Money(item.costPriceCents).let { if (it > Money.ZERO) it.toFormattedDouble() else "" }) }
     var method by remember { mutableStateOf(PaymentMethod.CASH) }
+    var hideLen by remember { mutableStateOf("") }
+    var hideWid by remember { mutableStateOf("") }
+    var hidePcs by remember { mutableStateOf("1") }
+    var totalPaid by remember { mutableStateOf("") }
     val q = Qty.parse(qty)
     val c = money(cost)
     FullScreenForm(
@@ -258,8 +262,32 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                         label = { Text(tr("Or a new size", "Au size mpya")) }, modifier = Modifier.fillMaxWidth()
                     )
                 }
+                if (item.unit == "sq ft") {
+                    Text(tr("Hide size: length x width in feet", "Ukubwa wa ngozi: urefu x upana kwa futi"), color = TextSecondary)
+                    fun refill(l: String, w: String, p: String) {
+                        val v = (l.toDoubleOrNull() ?: 0.0) * (w.toDoubleOrNull() ?: 0.0) * (p.toDoubleOrNull() ?: 1.0)
+                        if (v > 0) qty = Qty.format(Math.round(v * 1000))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(hideLen, { hideLen = it; refill(it, hideWid, hidePcs) }, label = { Text(tr("Length", "Urefu")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(hideWid, { hideWid = it; refill(hideLen, it, hidePcs) }, label = { Text(tr("Width", "Upana")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(hidePcs, { hidePcs = it; refill(hideLen, hideWid, it) }, label = { Text(tr("Pieces", "Vipande")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.8f))
+                    }
+                    Text(tr("Different hides can be different sizes: buy them one at a time, or change the pieces.", "Ngozi zinaweza kuwa za ukubwa tofauti: nunua moja moja."), color = TextMuted)
+                }
                 NumberField(qty, { qty = it }, tr("How many did you buy (decimals ok)", "Umenunua kiasi gani (desimali sawa)"))
+                if (item.unit == "sq ft") {
+                    NumberField(totalPaid, {
+                        totalPaid = it
+                        val t = it.toDoubleOrNull(); val u = (Qty.parse(qty) ?: 0L) / 1000.0
+                        if (t != null && u > 0) cost = String.format(java.util.Locale.US, "%.2f", t / u)
+                    }, tr("Total I paid for this (KES), optional", "Jumla niliyolipa (KES), si lazima"))
+                }
                 NumberField(cost, { cost = it }, tr("Buying price per ${item.unit} (KES)", "Bei ya kununua kwa ${item.unit} (KES)"))
+                if (q != null && q > 0 && c != null && item.stockQty > 0 && item.costPriceCents > 0) {
+                    val avg = (item.costPriceCents * item.stockQty + c.cents * q + (item.stockQty + q) / 2) / (item.stockQty + q)
+                    Text(tr("New average cost: ${Money(avg).formatted} per ${item.unit}", "Gharama mpya ya wastani: ${Money(avg).formatted} kwa ${item.unit}"), color = TextMuted)
+                }
                 Text(tr("How did you pay?", "Ulilipa vipi?"), color = TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
