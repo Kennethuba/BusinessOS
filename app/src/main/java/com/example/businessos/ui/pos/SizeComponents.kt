@@ -163,6 +163,7 @@ fun SizePickerForm(
 class SizeRow(val label: String, var qty: String = "", var price: String = "")
 
 /** Adding an item with sizes: tick sizes (or type your own), then give each its quantity and an optional price. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SizesEditor(
     rows: List<SizeRow>,
