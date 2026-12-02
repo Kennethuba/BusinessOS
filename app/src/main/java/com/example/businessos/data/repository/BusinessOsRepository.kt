@@ -610,7 +610,9 @@ class BusinessOsRepository(
         discount: Money = Money.ZERO,
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         mpesaReference: String? = null,
-        side: BusinessSide = BusinessSide.SHOP
+        side: BusinessSide = BusinessSide.SHOP,
+        cashPaid: Money? = null,
+        mpesaPaid: Money? = null
     ): Result<SaleEntity> = runCatching {
         checkPermission(Permission.MAKE_SALE)
         val bizId = getActiveBusinessId()
@@ -619,6 +621,14 @@ class BusinessOsRepository(
 
         val subtotal = items.fold(Money.ZERO) { acc, item -> acc + item.subtotal }
         val total = (subtotal - discount).coerceAtLeast(Money.ZERO)
+
+        if (paymentMethod == PaymentMethod.SPLIT) {
+            val paid = (cashPaid ?: Money.ZERO) + (mpesaPaid ?: Money.ZERO)
+            if (paid != total) throw IllegalArgumentException("Cash and M-Pesa must add up to the sale total")
+        }
+        if (paymentMethod == PaymentMethod.MPESA && mpesaPaid != null && mpesaPaid != total) {
+            throw IllegalArgumentException("M-Pesa amount must match the sale total")
+        }
 
         val member = businessMemberDao.getMember(bizId, userId)
         val biz = businessDao.getBusinessById(bizId)
@@ -711,6 +721,15 @@ class BusinessOsRepository(
             val revenueAccount = accountDao.getAccountByCode("4010", bizId)
 
             if (cashAccount != null && revenueAccount != null && total > Money.ZERO) {
+                // A split sale debits the cash account and the M-Pesa account with what each really received.
+                val debitLines = if (paymentMethod == PaymentMethod.SPLIT) {
+                    val mpesaAcc = accountDao.getAccountByCode("1020", bizId)
+                    val cashAcc = accountDao.getAccountByCode("1010", bizId)
+                    listOfNotNull(
+                        cashAcc?.takeIf { (cashPaid ?: Money.ZERO) > Money.ZERO }?.let { JournalLineItem(it.id, it.code, it.name, debit = cashPaid!!) },
+                        mpesaAcc?.takeIf { (mpesaPaid ?: Money.ZERO) > Money.ZERO }?.let { JournalLineItem(it.id, it.code, it.name, debit = mpesaPaid!!) }
+                    ).takeIf { lines -> lines.sumOf { it.debit.cents } == total.cents }
+                } else null
                 postJournalEntry(
                     businessId = bizId,
                     date = sale.createdAt,
@@ -718,10 +737,8 @@ class BusinessOsRepository(
                     sourceType = JournalSourceType.SALE,
                     sourceId = saleId,
                     side = side,
-                    lines = listOf(
-                        JournalLineItem(cashAccount.id, cashAccount.code, cashAccount.name, debit = total),
+                    lines = (debitLines ?: listOf(JournalLineItem(cashAccount.id, cashAccount.code, cashAccount.name, debit = total))) +
                         JournalLineItem(revenueAccount.id, revenueAccount.code, revenueAccount.name, credit = total)
-                    )
                 )
             }
 

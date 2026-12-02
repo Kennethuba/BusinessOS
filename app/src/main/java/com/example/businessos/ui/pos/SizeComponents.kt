@@ -9,14 +9,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +51,14 @@ import com.example.businessos.ui.util.AppLanguageManager.tr
 fun sizeSummary(sizes: List<ItemSizeEntity>): String =
     sizes.joinToString(" · ") { "${it.label}: ${Qty.format(it.stockQty)}" }
 
-/** Selling: every size is a row with what is left and a quantity box, so several sizes go into one sale. */
+/** One line of the sale: a size (typed or picked from the list) and how many of it. */
+private data class SizeLine(val size: String = "", val qty: String = "")
+
+/**
+ * Selling a sized item: pick or type a size, see how many are left, type the quantity.
+ * The + adds another line so several sizes go into one sale.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SizePickerForm(
     item: ItemEntity,
@@ -48,45 +66,88 @@ fun SizePickerForm(
     onAdd: (List<Pair<ItemSizeEntity, Long>>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val qtys = remember { mutableStateMapOf<String, String>() }
-    val chosen = sizes.mapNotNull { s -> Qty.parse(qtys[s.id].orEmpty())?.takeIf { it > 0 }?.let { s to it } }
+    val lines = remember { mutableStateListOf(SizeLine()) }
+    fun match(text: String) = sizes.firstOrNull { it.label.equals(text.trim(), ignoreCase = true) }
+    val chosen = lines.mapNotNull { l ->
+        val s = match(l.size) ?: return@mapNotNull null
+        val q = Qty.parse(l.qty)?.takeIf { it > 0 } ?: return@mapNotNull null
+        s to q
+    }
     val total = chosen.fold(Money.ZERO) { acc, (s, q) -> acc + Money(s.priceCents ?: item.retailPriceCents).timesQty(q) }
     FullScreenForm(
         onDismissRequest = onDismiss,
         title = { Text(item.name, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    tr("Type how many of each size you are selling. Leave the others empty.", "Andika idadi ya kila size unayouza. Acha zingine tupu."),
+                    tr("Pick or type a size, then type how many. Tap + to add another size.", "Chagua au andika size, kisha idadi. Gusa + kuongeza size nyingine."),
                     color = TextSecondary
                 )
-                sizes.forEach { s ->
-                    val price = Money(s.priceCents ?: item.retailPriceCents)
-                    val asked = Qty.parse(qtys[s.id].orEmpty()) ?: 0L
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${tr("Size", "Size")} ${s.label}", fontWeight = FontWeight.Bold, color = TextPrimary)
-                            Text(
-                                "${price.format()}  ·  ${tr("left", "zimebaki")}: ${Qty.format(s.stockQty)}",
-                                color = if (asked > s.stockQty) StatusRed else TextMuted
+                lines.forEachIndexed { i, line ->
+                    val found = match(line.size)
+                    val asked = Qty.parse(line.qty) ?: 0L
+                    var expanded by remember { mutableStateOf(false) }
+                    val options = sizes.filter { line.size.isBlank() || it.label.contains(line.size.trim(), ignoreCase = true) }
+                    Column {
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ExposedDropdownMenuBox(
+                                expanded = expanded,
+                                onExpandedChange = { expanded = it },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                OutlinedTextField(
+                                    value = line.size,
+                                    onValueChange = { lines[i] = line.copy(size = it); expanded = true },
+                                    singleLine = true,
+                                    label = { Text(tr("Size", "Size")) },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                                    modifier = Modifier.fillMaxWidth().menuAnchor()
+                                )
+                                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    options.forEach { s ->
+                                        DropdownMenuItem(
+                                            text = { Text("${tr("Size", "Size")} ${s.label}  ·  ${tr("left", "zimebaki")}: ${Qty.format(s.stockQty)}") },
+                                            onClick = { lines[i] = line.copy(size = s.label); expanded = false }
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = line.qty,
+                                onValueChange = { lines[i] = line.copy(qty = it) },
+                                singleLine = true,
+                                label = { Text(tr("Qty", "Idadi")) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.width(100.dp)
                             )
+                            if (lines.size > 1) {
+                                IconButton(onClick = { lines.removeAt(i) }) {
+                                    Icon(Icons.Default.Close, contentDescription = tr("Remove", "Ondoa"), tint = TextMuted)
+                                }
+                            }
                         }
-                        OutlinedTextField(
-                            value = qtys[s.id].orEmpty(),
-                            onValueChange = { qtys[s.id] = it },
-                            singleLine = true,
-                            label = { Text(tr("Qty", "Idadi")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.width(110.dp)
-                        )
+                        if (found != null) {
+                            val price = Money(found.priceCents ?: item.retailPriceCents)
+                            Text(
+                                "${price.format()}  ·  ${tr("Available", "Zilizopo")}: ${Qty.format(found.stockQty)}",
+                                color = if (asked > found.stockQty) StatusRed else TextMuted,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                            )
+                        } else if (line.size.isNotBlank()) {
+                            Text(tr("No such size", "Size hiyo haipo"), color = StatusRed, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
+                        }
                     }
+                }
+                OutlinedButton(onClick = { lines.add(SizeLine()) }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Add another size", "Ongeza size nyingine"))
                 }
                 if (chosen.isNotEmpty()) {
                     Text(
                         "${tr("Adding", "Unaongeza")}: ${Qty.format(chosen.sumOf { it.second })}  ·  ${total.format()}",
                         fontWeight = FontWeight.Bold, color = TextPrimary
                     )
-                    Text(tr("Then open the cart at the bottom of the sale screen to pay.", "Kisha fungua kikapu chini ya skrini ya mauzo kulipa."), color = TextMuted)
                 }
             }
         },

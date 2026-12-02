@@ -174,6 +174,8 @@ class PosViewModel(
         paymentMethod: PaymentMethod,
         customerId: String? = null,
         mpesaCode: String? = null,
+        cashPaid: Money? = null,
+        mpesaPaid: Money? = null,
         onComplete: () -> Unit
     ) {
         if (_cart.value.isEmpty()) {
@@ -200,7 +202,9 @@ class PosViewModel(
                 customerName = customers.value.find { it.id == customerId }?.name,
                 items = lineItems,
                 paymentMethod = paymentMethod,
-                mpesaReference = mpesaCode
+                mpesaReference = mpesaCode,
+                cashPaid = cashPaid,
+                mpesaPaid = mpesaPaid
             )
             result.onSuccess {
                 clearCart()

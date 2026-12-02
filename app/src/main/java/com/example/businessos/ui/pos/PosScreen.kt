@@ -169,6 +169,7 @@ fun PosScreen(
             if (session?.activeRole != Role.CASHIER) {
                 FloatingActionButton(
                     onClick = { showAddItemDialog = true },
+                    modifier = Modifier.padding(bottom = if (cart.isNotEmpty()) 84.dp else 0.dp),
                     containerColor = AmberAccent,
                     contentColor = TextOnAccent
                 ) {
@@ -488,8 +489,8 @@ fun PosScreen(
                 totalAmount = totalAmount,
                 customers = customers,
                 onDismiss = { showCheckoutSheet = false },
-                onConfirm = { method, customerId, mpesaCode ->
-                    viewModel.checkout(method, customerId, mpesaCode) {
+                onConfirm = { method, customerId, mpesaCode, cashPaid, mpesaPaid ->
+                    viewModel.checkout(method, customerId, mpesaCode, cashPaid, mpesaPaid) {
                         showCheckoutSheet = false
                     }
                 }
@@ -916,11 +917,22 @@ fun CheckoutDialog(
     totalAmount: Money,
     customers: List<CustomerEntity>,
     onDismiss: () -> Unit,
-    onConfirm: (method: PaymentMethod, customerId: String?, mpesaCode: String?) -> Unit
+    onConfirm: (method: PaymentMethod, customerId: String?, mpesaCode: String?, cashPaid: Money?, mpesaPaid: Money?) -> Unit
 ) {
     var selectedMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var mpesaCode by remember { mutableStateOf("") }
     var mpesaSmsInput by remember { mutableStateOf("") }
+    var cashAmt by remember { mutableStateOf("") }
+    var mpesaAmt by remember { mutableStateOf("") }
+    val totalShillings = totalAmount.cents / 100.0
+    fun fmtAmt(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
+    val cashMoney = cashAmt.toDoubleOrNull()?.let { Money.fromShillingsDouble(it) }
+    val mpesaMoney = mpesaAmt.toDoubleOrNull()?.let { Money.fromShillingsDouble(it) }
+    val amountsOk = when (selectedMethod) {
+        PaymentMethod.MPESA -> mpesaMoney == totalAmount
+        PaymentMethod.SPLIT -> ((cashMoney ?: Money.ZERO) + (mpesaMoney ?: Money.ZERO)) == totalAmount && (cashMoney != null || mpesaMoney != null)
+        else -> true
+    }
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var customerDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -974,7 +986,7 @@ fun CheckoutDialog(
                     PaymentMethodPill(
                         label = AppLanguageManager.tr("M-Pesa", "M-Pesa"),
                         isSelected = selectedMethod == PaymentMethod.MPESA,
-                        onClick = { selectedMethod = PaymentMethod.MPESA },
+                        onClick = { selectedMethod = PaymentMethod.MPESA; mpesaAmt = fmtAmt(totalShillings) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -988,7 +1000,7 @@ fun CheckoutDialog(
                     PaymentMethodPill(
                         label = AppLanguageManager.tr("Split", "Gawanya"),
                         isSelected = selectedMethod == PaymentMethod.SPLIT,
-                        onClick = { selectedMethod = PaymentMethod.SPLIT },
+                        onClick = { selectedMethod = PaymentMethod.SPLIT; cashAmt = ""; mpesaAmt = "" },
                         modifier = Modifier.weight(1f)
                     )
                     PaymentMethodPill(
@@ -1024,6 +1036,10 @@ fun CheckoutDialog(
                                     if (parsed != null && parsed.code.isNotBlank()) {
                                         mpesaCode = parsed.code
                                     }
+                                    if (parsed != null && parsed.amount > 0.0) {
+                                        mpesaAmt = fmtAmt(parsed.amount)
+                                        if (selectedMethod == PaymentMethod.SPLIT) cashAmt = fmtAmt((totalShillings - parsed.amount).coerceAtLeast(0.0))
+                                    }
                                 },
                                 placeholder = { Text(AppLanguageManager.tr("Paste the M-Pesa SMS here...", "Bandika SMS ya M-Pesa hapa..."), fontSize = 14.sp) },
                                 maxLines = 2,
@@ -1039,10 +1055,50 @@ fun CheckoutDialog(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
+                    if (selectedMethod == PaymentMethod.SPLIT) {
+                        OutlinedTextField(
+                            value = cashAmt,
+                            onValueChange = { v ->
+                                cashAmt = v
+                                v.toDoubleOrNull()?.let { mpesaAmt = fmtAmt((totalShillings - it).coerceAtLeast(0.0)) }
+                            },
+                            label = { Text(AppLanguageManager.tr("Cash paid (KSh)", "Taslimu iliyolipwa (KSh)")) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    OutlinedTextField(
+                        value = mpesaAmt,
+                        onValueChange = { v ->
+                            mpesaAmt = v
+                            if (selectedMethod == PaymentMethod.SPLIT) v.toDoubleOrNull()?.let { cashAmt = fmtAmt((totalShillings - it).coerceAtLeast(0.0)) }
+                        },
+                        label = { Text(AppLanguageManager.tr("M-Pesa paid (KSh)", "M-Pesa iliyolipwa (KSh)")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    if (!amountsOk) {
+                        val got = if (selectedMethod == PaymentMethod.MPESA) (mpesaMoney ?: Money.ZERO) else (cashMoney ?: Money.ZERO) + (mpesaMoney ?: Money.ZERO)
+                        Text(
+                            text = AppLanguageManager.tr(
+                                "Amounts must add up to ${totalAmount.format()} (now ${got.format()})",
+                                "Jumla lazima iwe ${totalAmount.format()} (sasa ${got.format()})"
+                            ),
+                            color = StatusRed,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = mpesaCode,
                         onValueChange = { mpesaCode = it.uppercase() },
-                        label = { Text(AppLanguageManager.tr("M-Pesa confirmation code", "Msimbo wa M-Pesa")) },
+                        label = { Text(AppLanguageManager.tr("M-Pesa confirmation code (optional)", "Msimbo wa M-Pesa (si lazima)")) },
                         placeholder = { Text(AppLanguageManager.tr("e.g. QKH719JXZ", "mf. QKH719JXZ")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -1112,8 +1168,14 @@ fun CheckoutDialog(
         },
         confirmButton = {
             Button(
+                enabled = amountsOk,
                 onClick = {
-                    onConfirm(selectedMethod, selectedCustomer?.id, mpesaCode.ifBlank { null })
+                    val isSplit = selectedMethod == PaymentMethod.SPLIT
+                    onConfirm(
+                        selectedMethod, selectedCustomer?.id, mpesaCode.ifBlank { null },
+                        if (isSplit) (cashMoney ?: Money.ZERO) else null,
+                        if (isSplit || selectedMethod == PaymentMethod.MPESA) (mpesaMoney ?: Money.ZERO) else null
+                    )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent)
             ) {
