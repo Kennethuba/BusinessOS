@@ -173,19 +173,25 @@ fun SizesEditor(
         onChange(if (rows.any { it.label == label }) rows.filter { it.label != label } else (rows + SizeRow(label)).sortedBy { it.label.toDoubleOrNull() ?: Double.MAX_VALUE })
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr("Pick every size you stock", "Chagua size zote ulizonazo"), color = TextSecondary)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items((20..47).map { it.toString() }) { n ->
-                FilterChip(selected = rows.any { it.label == n }, onClick = { toggle(n) }, label = { Text(n) })
-            }
-        }
+        Text(tr("Add each size you stock", "Ongeza kila size unayo"), color = TextSecondary)
+        var expanded by remember { mutableStateOf(false) }
+        val common = remember { (20..47).map { it.toString() } + listOf("XS", "S", "M", "L", "XL", "XXL") }
+        val options = common.filter { c -> rows.none { it.label == c } && (custom.isBlank() || c.contains(custom.trim(), ignoreCase = true)) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = custom, onValueChange = { custom = it }, singleLine = true,
-                label = { Text(tr("Other size (e.g. 8.5, XL)", "Size nyingine (mf. 8.5, XL)")) },
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(enabled = custom.isNotBlank() && rows.none { it.label == custom.trim() }, onClick = { toggle(custom.trim()); custom = "" }) {
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = Modifier.weight(1f)) {
+                OutlinedTextField(
+                    value = custom, onValueChange = { custom = it; expanded = true }, singleLine = true,
+                    label = { Text(tr("Size (pick or type, e.g. 8.5)", "Size (chagua au andika, mf. 8.5)")) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor()
+                )
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    options.forEach { o ->
+                        DropdownMenuItem(text = { Text(o) }, onClick = { toggle(o); custom = ""; expanded = false })
+                    }
+                }
+            }
+            TextButton(enabled = custom.isNotBlank() && rows.none { it.label == custom.trim() }, onClick = { toggle(custom.trim()); custom = ""; expanded = false }) {
                 Text(tr("Add", "Ongeza"))
             }
         }
@@ -204,6 +210,9 @@ fun SizesEditor(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1.3f)
                 )
+                IconButton(onClick = { onChange(rows.filterIndexed { k, _ -> k != i }) }) {
+                    Icon(Icons.Default.Close, contentDescription = tr("Remove", "Ondoa"), tint = TextMuted)
+                }
             }
         }
         if (rows.isNotEmpty()) {
