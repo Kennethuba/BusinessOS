@@ -435,7 +435,8 @@ class BusinessOsRepository(
         unitCost: Money,
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         note: String = "",
-        sizeLabel: String? = null
+        sizeLabel: String? = null,
+        paidFromCode: String? = null
     ): Result<Unit> = runCatching {
         checkPermission(Permission.EDIT_STOCK)
         if (quantity <= 0) throw IllegalArgumentException("Quantity must be more than zero")
@@ -477,7 +478,7 @@ class BusinessOsRepository(
             if (total > Money.ZERO) {
                 val inventory = accountDao.getAccountByCode("1300", bizId)
                     ?: throw IllegalStateException("Inventory account missing")
-                val payCode = when (paymentMethod) {
+                val payCode = paidFromCode ?: when (paymentMethod) {
                     PaymentMethod.CASH -> "1010"
                     PaymentMethod.MPESA -> "1020"
                     PaymentMethod.BANK -> "1030"
@@ -499,6 +500,166 @@ class BusinessOsRepository(
                     )
                 )
             }
+        }
+    }
+
+    // ── Recipes (bill of materials) and making stock ─────────────────────────
+
+    fun observeBoms(): Flow<List<BomEntity>> = activeBusinessFlow().flatMapLatest { bizId ->
+        if (bizId == null) flowOf(emptyList()) else database.productionDao().observeBoms(bizId)
+    }
+
+    fun observeBomLines(): Flow<List<BomLineEntity>> = activeBusinessFlow().flatMapLatest { bizId ->
+        if (bizId == null) flowOf(emptyList()) else database.productionDao().observeBomLines(bizId)
+    }
+
+    fun observeStockHistory(itemId: String): Flow<List<StockMovementEntity>> = stockMovementDao.observeByItem(itemId)
+
+    /** Saves the recipe for a finished item. No lines removes the recipe. */
+    suspend fun saveBom(itemId: String, outputQty: Long, lines: List<BomLineSpec>): Result<Unit> = runCatching {
+        checkPermission(Permission.EDIT_STOCK)
+        val bizId = getActiveBusinessId()
+        val dao = database.productionDao()
+        database.withTransaction {
+            itemDao.getItemById(itemId, bizId) ?: throw IllegalArgumentException("Item not found")
+            val existing = dao.getBomByItem(itemId)
+            if (lines.isEmpty()) {
+                existing?.let { dao.deleteBom(it.id) }
+                return@withTransaction
+            }
+            if (outputQty <= 0) throw IllegalArgumentException("Say how much the recipe makes")
+            if (lines.any { it.qty <= 0 }) throw IllegalArgumentException("Every material needs a quantity")
+            if (lines.any { it.itemId == itemId && !it.byProduct }) throw IllegalArgumentException("A product cannot be made from itself")
+            val bomId = existing?.id ?: UUID.randomUUID().toString()
+            dao.deleteBomLines(bomId)
+            dao.insertBom(BomEntity(bomId, bizId, itemId, outputQty))
+            dao.insertBomLines(lines.map {
+                BomLineEntity(UUID.randomUUID().toString(), bizId, bomId, it.itemId, it.qty, if (it.byProduct) "BYPRODUCT" else "COMPONENT")
+            })
+        }
+    }
+
+    private fun blendCost(oldQty: Long, oldCents: Long, addQty: Long, addCents: Long): Long {
+        val newQty = oldQty + addQty
+        return if (oldQty > 0 && oldCents > 0 && newQty > 0) (oldCents * oldQty + addCents * addQty + newQty / 2) / newQty else addCents
+    }
+
+    private fun sizeSuffix(label: String?) = label?.let { " (size $it)" } ?: ""
+
+    /**
+     * Makes stock, like a Tally stock journal. Materials leave stock at their cost, scrap that is kept goes back
+     * in, labour and other costs are paid from [paidFromCode], and the finished goods enter stock at
+     * (materials + costs - scrap value) / quantity.
+     */
+    suspend fun recordProduction(
+        itemId: String,
+        sizeLabel: String?,
+        qty: Long,
+        used: List<MakeLine>,
+        scrap: List<MakeLine>,
+        costs: List<MakeCost>,
+        paidFromCode: String,
+        note: String
+    ): Result<ProductionEntity> = runCatching {
+        checkPermission(Permission.EDIT_STOCK)
+        if (qty <= 0) throw IllegalArgumentException("Say how many were made")
+        if (used.isEmpty()) throw IllegalArgumentException("Add at least one material that was used")
+        val bizId = getActiveBusinessId()
+        val userId = getActiveUserId()
+        val sizes = database.itemSizeDao()
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val finished = itemDao.getItemById(itemId, bizId) ?: throw IllegalArgumentException("Item not found")
+            val fSize = sizeLabel?.trim()?.ifBlank { null }
+            requireSizeIfSized(itemId, finished.name, fSize)
+            if (fSize != null && sizes.getByItem(itemId).isEmpty()) throw IllegalArgumentException("${finished.name} does not come in sizes")
+            val dao = database.productionDao()
+            val productionId = UUID.randomUUID().toString()
+            val number = "MK-%04d".format(dao.countProductions(bizId) + 1)
+            val what = "${finished.name}${sizeSuffix(fSize)}"
+            val lines = mutableListOf<ProductionLineEntity>()
+
+            var materials = 0L
+            for (u in used) {
+                if (u.qty <= 0) throw IllegalArgumentException("Every material needs a quantity")
+                val comp = itemDao.getItemById(u.itemId, bizId) ?: throw IllegalArgumentException("Material not found")
+                val sz = u.sizeLabel?.trim()?.ifBlank { null }
+                requireSizeIfSized(comp.id, comp.name, sz)
+                val available = sz?.let { sizes.find(comp.id, it)?.stockQty ?: 0L } ?: comp.stockQty
+                if (u.qty > available) throw IllegalArgumentException("Not enough ${comp.name}${sizeSuffix(sz)}: only ${Qty.format(available)} ${comp.unit} left")
+                val cost = Money(comp.costPriceCents).timesQty(u.qty)
+                materials += cost.cents
+                itemDao.adjustStock(comp.id, bizId, -u.qty)
+                adjustSize(comp.id, bizId, sz, -u.qty)
+                val after = itemDao.getItemById(comp.id, bizId)!!.stockQty
+                stockMovementDao.insertMovement(
+                    newMovement(bizId, comp.id, StockMovementType.PRODUCTION_USED, -u.qty, after, "PRODUCTION", productionId,
+                        "Used in $number to make $what", userId, comp.costPriceCents, sz)
+                )
+                lines += ProductionLineEntity(UUID.randomUUID().toString(), productionId, bizId, comp.id, comp.name, sz, u.qty, cost.cents, "USED")
+            }
+
+            var scrapValue = 0L
+            for (sc in scrap) {
+                if (sc.qty <= 0) continue
+                val item = itemDao.getItemById(sc.itemId, bizId) ?: throw IllegalArgumentException("Scrap item not found")
+                val sz = sc.sizeLabel?.trim()?.ifBlank { null }
+                requireSizeIfSized(item.id, item.name, sz)
+                val value = sc.valueCents.coerceAtLeast(0L)
+                scrapValue += value
+                itemDao.adjustStock(item.id, bizId, sc.qty)
+                adjustSize(item.id, bizId, sz, sc.qty, allowCreate = true)
+                val after = itemDao.getItemById(item.id, bizId)!!
+                val perUnit = if (value > 0) (value * 1000 + sc.qty / 2) / sc.qty else 0L
+                if (value > 0) {
+                    itemDao.updateItem(after.copy(costPriceCents = blendCost(after.stockQty - sc.qty, after.costPriceCents, sc.qty, perUnit), updatedAt = now))
+                }
+                stockMovementDao.insertMovement(
+                    newMovement(bizId, item.id, StockMovementType.SCRAP_IN, sc.qty, after.stockQty, "PRODUCTION", productionId,
+                        "Scrap from $number ($what)", userId, perUnit, sz)
+                )
+                lines += ProductionLineEntity(UUID.randomUUID().toString(), productionId, bizId, item.id, item.name, sz, sc.qty, value, "SCRAP")
+            }
+
+            val goodCosts = costs.filter { it.amount > Money.ZERO }
+            val extra = goodCosts.sumOf { it.amount.cents }
+            if (extra > 0) {
+                val okCode = paidFromCode == "1010" || paidFromCode == "1020" || paidFromCode.toIntOrNull() in 1030..1099
+                if (!okCode) throw IllegalArgumentException("Choose cash, M-Pesa or a bank to pay the costs from")
+                val inventory = accountDao.getAccountByCode("1300", bizId) ?: throw IllegalStateException("Inventory account missing")
+                val pay = accountDao.getAccountByCode(paidFromCode, bizId) ?: throw IllegalStateException("The account you paid from is missing")
+                postJournalEntry(
+                    businessId = bizId, date = now,
+                    description = "Costs of making ${Qty.format(qty)} $what ($number)",
+                    sourceType = JournalSourceType.PRODUCTION, sourceId = productionId, side = BusinessSide.SHOP,
+                    lines = listOf(
+                        JournalLineItem(inventory.id, inventory.code, inventory.name, debit = Money(extra)),
+                        JournalLineItem(pay.id, pay.code, pay.name, credit = Money(extra))
+                    )
+                )
+            }
+
+            val total = (materials + extra - scrapValue).coerceAtLeast(0L)
+            val unit = (total * 1000 + qty / 2) / qty
+            itemDao.adjustStock(itemId, bizId, qty)
+            adjustSize(itemId, bizId, fSize, qty, allowCreate = true)
+            val after = itemDao.getItemById(itemId, bizId)!!
+            itemDao.updateItem(after.copy(costPriceCents = blendCost(after.stockQty - qty, after.costPriceCents, qty, unit), updatedAt = now))
+            stockMovementDao.insertMovement(
+                newMovement(bizId, itemId, StockMovementType.PRODUCTION_OUTPUT, qty, after.stockQty, "PRODUCTION", productionId,
+                    "Made in $number", userId, unit, fSize)
+            )
+
+            val production = ProductionEntity(
+                productionId, bizId, number, itemId, finished.name, fSize, qty,
+                materials, extra, scrapValue, total, unit, note.trim(), userId, now
+            )
+            dao.insertProduction(production)
+            dao.insertProductionLines(lines)
+            dao.insertProductionCosts(goodCosts.map {
+                ProductionCostEntity(UUID.randomUUID().toString(), productionId, bizId, it.description.trim().ifBlank { "Cost" }, it.amount.cents, paidFromCode)
+            })
+            production
         }
     }
 

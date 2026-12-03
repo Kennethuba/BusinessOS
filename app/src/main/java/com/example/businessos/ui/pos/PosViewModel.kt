@@ -58,6 +58,38 @@ class PosViewModel(
         .map { list -> list.groupBy { it.itemId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val accounts: StateFlow<List<com.example.businessos.data.local.entity.AccountEntity>> = repository.observeAccounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val boms: StateFlow<List<com.example.businessos.data.local.entity.BomEntity>> = repository.observeBoms()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bomLines: StateFlow<List<com.example.businessos.data.local.entity.BomLineEntity>> = repository.observeBomLines()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun stockHistory(itemId: String) = repository.observeStockHistory(itemId)
+
+    fun saveBom(itemId: String, outputQty: Long, lines: List<com.example.businessos.data.model.BomLineSpec>, onDone: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            repository.saveBom(itemId, outputQty, lines)
+                .onSuccess { _successMessage.value = "Recipe saved"; onDone() }
+                .onFailure { onError(it.message ?: "Could not save the recipe") }
+        }
+    }
+
+    fun makeStock(
+        itemId: String, sizeLabel: String?, qty: Long,
+        used: List<com.example.businessos.data.model.MakeLine>, scrap: List<com.example.businessos.data.model.MakeLine>,
+        costs: List<com.example.businessos.data.model.MakeCost>, paidFromCode: String, note: String,
+        onDone: () -> Unit, onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.recordProduction(itemId, sizeLabel, qty, used, scrap, costs, paidFromCode, note)
+                .onSuccess { _successMessage.value = "${it.number} saved: ${Qty.format(it.qty)} made"; onDone() }
+                .onFailure { onError(it.message ?: "Could not save") }
+        }
+    }
+
     val customers: StateFlow<List<CustomerEntity>> = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -218,10 +250,10 @@ class PosViewModel(
         }
     }
 
-    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, sizeLabel: String? = null, onDone: () -> Unit) {
+    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, sizeLabel: String? = null, paidFromCode: String? = null, onDone: () -> Unit) {
         viewModelScope.launch {
             _errorMessage.value = null
-            repository.receiveStock(itemId, qty, unitCost, method, sizeLabel = sizeLabel)
+            repository.receiveStock(itemId, qty, unitCost, method, sizeLabel = sizeLabel, paidFromCode = paidFromCode)
                 .onSuccess { _successMessage.value = "Stock added"; onDone() }
                 .onFailure { _errorMessage.value = it.message }
         }

@@ -96,4 +96,18 @@ class MigrationTest {
         db.close()
         room.close()
     }
+
+    @Test
+    fun v3ToV4BuildsTheSameTablesRoomExpects() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        val db = openScratch()
+        AppDatabase.MIGRATION_3_4.migrate(db)
+        for (t in listOf("boms", "bom_lines", "productions", "production_lines", "production_costs")) {
+            assertEquals(t, shape(roomDb, t), shape(db, t))
+        }
+        db.close()
+        room.close()
+    }
 }

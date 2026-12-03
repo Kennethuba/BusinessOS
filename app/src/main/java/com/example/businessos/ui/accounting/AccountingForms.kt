@@ -35,7 +35,7 @@ import java.util.*
 data class FormPrefill(val amount: String = "", val accountCode: String = "1010")
 
 /** Cash, M-Pesa and every bank account the business has. */
-private fun payChoicesFor(accounts: List<AccountEntity>): List<Pair<String, String>> =
+fun payChoicesFor(accounts: List<AccountEntity>): List<Pair<String, String>> =
     listOf("1010" to tr("Cash", "Taslimu"), "1020" to "M-Pesa") +
         accounts.filter { it.category == AccountCategory.ASSET && it.code.length == 4 && it.code.toIntOrNull() in 1030..1099 }
             .sortedBy { it.code }.map { it.code to displayAccountName(it.name) }

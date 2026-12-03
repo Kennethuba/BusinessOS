@@ -36,7 +36,12 @@ import com.example.businessos.data.local.entity.*
         PaymentEntity::class,
         WagePaymentEntity::class,
         LayawayEntity::class,
-        ItemSizeEntity::class
+        ItemSizeEntity::class,
+        BomEntity::class,
+        BomLineEntity::class,
+        ProductionEntity::class,
+        ProductionLineEntity::class,
+        ProductionCostEntity::class
     ],
     version = AppDatabase.SCHEMA_VERSION,
     exportSchema = true
@@ -67,10 +72,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun wagePaymentDao(): WagePaymentDao
     abstract fun layawayDao(): LayawayDao
     abstract fun itemSizeDao(): ItemSizeDao
+    abstract fun productionDao(): ProductionDao
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
@@ -108,6 +114,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 -> v4: recipes (bill of materials) and productions (making stock). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `boms` (`id` TEXT NOT NULL, `businessId` TEXT NOT NULL, `itemId` TEXT NOT NULL, `outputQty` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_boms_itemId` ON `boms` (`itemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_boms_businessId` ON `boms` (`businessId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `bom_lines` (`id` TEXT NOT NULL, `businessId` TEXT NOT NULL, `bomId` TEXT NOT NULL, `itemId` TEXT NOT NULL, `qty` INTEGER NOT NULL, `kind` TEXT NOT NULL, `sizeLabel` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`bomId`) REFERENCES `boms`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bom_lines_bomId` ON `bom_lines` (`bomId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bom_lines_businessId` ON `bom_lines` (`businessId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `productions` (`id` TEXT NOT NULL, `businessId` TEXT NOT NULL, `number` TEXT NOT NULL, `itemId` TEXT NOT NULL, `itemName` TEXT NOT NULL, `sizeLabel` TEXT, `qty` INTEGER NOT NULL, `materialsCents` INTEGER NOT NULL, `extraCents` INTEGER NOT NULL, `scrapCents` INTEGER NOT NULL, `totalCostCents` INTEGER NOT NULL, `unitCostCents` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdByUserId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_productions_businessId` ON `productions` (`businessId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_productions_itemId` ON `productions` (`itemId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `production_lines` (`id` TEXT NOT NULL, `productionId` TEXT NOT NULL, `businessId` TEXT NOT NULL, `itemId` TEXT NOT NULL, `itemName` TEXT NOT NULL, `sizeLabel` TEXT, `qty` INTEGER NOT NULL, `valueCents` INTEGER NOT NULL, `kind` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`productionId`) REFERENCES `productions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_production_lines_productionId` ON `production_lines` (`productionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_production_lines_businessId` ON `production_lines` (`businessId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `production_costs` (`id` TEXT NOT NULL, `productionId` TEXT NOT NULL, `businessId` TEXT NOT NULL, `description` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `paidFromCode` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`productionId`) REFERENCES `productions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_production_costs_productionId` ON `production_costs` (`productionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_production_costs_businessId` ON `production_costs` (`businessId`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -118,7 +145,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance

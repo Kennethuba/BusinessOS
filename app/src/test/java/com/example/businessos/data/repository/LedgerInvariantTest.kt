@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.businessos.data.local.AppDatabase
+import com.example.businessos.data.model.BomLineSpec
+import com.example.businessos.data.model.MakeCost
+import com.example.businessos.data.model.MakeLine
 import com.example.businessos.data.model.Money
 import com.example.businessos.data.model.MoneyInSource
 import com.example.businessos.data.model.PaymentMethod
@@ -205,6 +208,65 @@ class LedgerInvariantTest {
         assertTrue(repo.recordAccountTransfer("1031", "1032", Money(10_000), null, null).isSuccess)
         assertEquals(70_000L, balanceOf("1031"))
         assertEquals(19_000L, balanceOf("1032"))
+        assertBooksBalance()
+    }
+
+    @Test
+    fun makingStockUsesMaterialsKeepsScrapAndCostsLabour() = runBlocking {
+        val leather = repo.createItem("Leather", Money(15_000), Money(12_000), initialStock = 400_000L, unit = "sq ft", costPrice = Money(10_000)).getOrThrow()
+        val sole = repo.createItem("Sole", Money(40_000), Money(35_000), costPrice = Money(30_000),
+            sizes = listOf(SizeSpec("39", 30_000L), SizeSpec("44", 30_000L))).getOrThrow()
+        val shoe = repo.createItem("School Shoe", Money(250_000), Money(200_000), sizes = listOf(SizeSpec("39", 0L))).getOrThrow()
+        val offcuts = repo.createItem("Offcuts", Money(5_000), Money(4_000), unit = "sq ft").getOrThrow()
+        assertBooksBalance()
+
+        // A recipe: 12 sq ft of leather and one sole per pair, with a little scrap.
+        assertTrue(repo.saveBom(shoe.id, 1_000L, listOf(
+            BomLineSpec(leather.id, 12_000L), BomLineSpec(sole.id, 1_000L), BomLineSpec(offcuts.id, 500L, byProduct = true)
+        )).isSuccess)
+        assertEquals(1_000L, db.productionDao().getBomByItem(shoe.id)!!.outputQty)
+
+        val cashBefore = balanceOf("1010")
+        val stockValueBefore = balanceOf("1300")
+
+        // Too much leather: refused, and nothing changes.
+        assertTrue(repo.recordProduction(shoe.id, "44", 30_000L, listOf(MakeLine(leather.id, null, 900_000L), MakeLine(sole.id, "44", 30_000L)),
+            emptyList(), emptyList(), "1010", "").isFailure)
+        // A sized shoe needs a size.
+        assertTrue(repo.recordProduction(shoe.id, null, 30_000L, listOf(MakeLine(leather.id, null, 360_000L), MakeLine(sole.id, "44", 30_000L)),
+            emptyList(), emptyList(), "1010", "").isFailure)
+        assertEquals(400_000L, scalar("SELECT stockQty FROM items WHERE id='${leather.id}'"))
+
+        val made = repo.recordProduction(
+            shoe.id, "44", 30_000L,
+            used = listOf(MakeLine(leather.id, null, 360_000L), MakeLine(sole.id, "44", 30_000L)),
+            scrap = listOf(MakeLine(offcuts.id, null, 10_000L, valueCents = 50_000L)),
+            costs = listOf(MakeCost("Labour", Money(600_000))),
+            paidFromCode = "1010", note = ""
+        ).getOrThrow()
+
+        // 3,600,000 leather + 900,000 soles + 600,000 labour - 50,000 scrap.
+        assertEquals(5_050_000L, made.totalCostCents)
+        assertEquals(168_333L, made.unitCostCents)
+        assertEquals(40_000L, scalar("SELECT stockQty FROM items WHERE id='${leather.id}'"))
+        assertEquals(0L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${sole.id}' AND label='44'"))
+        assertEquals(30_000L, scalar("SELECT stockQty FROM item_sizes WHERE itemId='${shoe.id}' AND label='44'"))
+        assertEquals(30_000L, scalar("SELECT stockQty FROM items WHERE id='${shoe.id}'"))
+        assertEquals(10_000L, scalar("SELECT stockQty FROM items WHERE id='${offcuts.id}'"))
+        assertEquals(168_333L, scalar("SELECT costPriceCents FROM items WHERE id='${shoe.id}'"))
+        // Only the labour touched cash and stock value; materials just moved inside stock.
+        assertEquals(cashBefore - 600_000L, balanceOf("1010"))
+        assertEquals(stockValueBefore + 600_000L, balanceOf("1300"))
+        assertBooksBalance()
+
+        // The history says where it all went.
+        val history = db.stockMovementDao().getByItem(leather.id)
+        assertTrue(history.any { it.movementType == com.example.businessos.data.model.StockMovementType.PRODUCTION_USED && it.quantityDelta == -360_000L })
+        assertEquals(1, db.stockMovementDao().getByItem(shoe.id).count { it.movementType == com.example.businessos.data.model.StockMovementType.PRODUCTION_OUTPUT })
+
+        // Buying a second batch of hides blends the cost per sq ft (40 at 100 + 100 at 130 = 121.43).
+        repo.receiveStock(leather.id, 100_000L, Money(13_000), PaymentMethod.CASH).getOrThrow()
+        assertEquals(12_143L, scalar("SELECT costPriceCents FROM items WHERE id='${leather.id}'"))
         assertBooksBalance()
     }
 

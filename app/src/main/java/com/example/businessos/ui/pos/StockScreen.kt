@@ -1,6 +1,7 @@
 package com.example.businessos.ui.pos
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,6 +73,8 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     val ok by viewModel.successMessage.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
     var buying by remember { mutableStateOf<ItemEntity?>(null) }
+    var historyOf by remember { mutableStateOf<ItemEntity?>(null) }
+    var making by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(error, ok) {
@@ -87,7 +90,10 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = TextPrimary) }
                 },
-                actions = { TextButton(onClick = onStockCount) { Text(tr("Count stock", "Hesabu akiba")) } },
+                actions = {
+                    TextButton(onClick = { making = true }) { Text(tr("Make stock", "Tengeneza")) }
+                    TextButton(onClick = onStockCount) { Text(tr("Count stock", "Hesabu akiba")) }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
             )
         },
@@ -119,10 +125,11 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                             Text("${tr("Price", "Bei")} ${Money(item.retailPriceCents).formatted}", color = TextSecondary)
                             sizesByItem[item.id]?.takeIf { it.isNotEmpty() }?.let { Text(sizeSummary(it), color = TextMuted, style = MaterialTheme.typography.bodySmall) }
                         }
-                        Column {
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                             val low = item.stockQty <= item.lowStockThreshold
                             Text("${Qty.format(item.stockQty)} ${item.unit}", color = if (low) StatusRed else TextPrimary, fontWeight = FontWeight.Bold)
                             if (low) Text(tr("Low", "Chini"), color = StatusRed)
+                            TextButton(onClick = { historyOf = item }) { Text(tr("History", "Historia")) }
                         }
                     }
                 }
@@ -132,6 +139,8 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     }
 
     if (showAdd) AddItemForm(viewModel) { showAdd = false }
+    if (making) ProductionForm(viewModel, null) { making = false }
+    historyOf?.let { StockHistoryForm(it, viewModel) { historyOf = null } }
     buying?.let { BuyStockForm(it, sizesByItem[it.id].orEmpty(), viewModel) { buying = null } }
 }
 
@@ -237,7 +246,8 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
     var pickedSize by remember { mutableStateOf<String?>(null) }
     var newSize by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf(Money(item.costPriceCents).let { if (it > Money.ZERO) it.toFormattedDouble() else "" }) }
-    var method by remember { mutableStateOf(PaymentMethod.CASH) }
+    var payCode by remember { mutableStateOf("1010") }
+    val accounts by viewModel.accounts.collectAsState()
     var hideLen by remember { mutableStateOf("") }
     var hideWid by remember { mutableStateOf("") }
     var hidePcs by remember { mutableStateOf("1") }
@@ -251,15 +261,11 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${tr("In stock now", "Akiba sasa")}: ${Qty.format(item.stockQty)} ${item.unit}", color = TextMuted)
                 if (sizes.isNotEmpty()) {
-                    Text(tr("Which size did you buy?", "Umenunua size gani?"), color = TextSecondary)
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(sizes, key = { it.id }) { sz ->
-                            FilterChip(selected = pickedSize == sz.label, onClick = { pickedSize = sz.label; newSize = "" }, label = { Text("${sz.label} (${Qty.format(sz.stockQty)})") })
-                        }
-                    }
-                    OutlinedTextField(
-                        value = newSize, onValueChange = { newSize = it; if (it.isNotBlank()) pickedSize = it.trim() }, singleLine = true,
-                        label = { Text(tr("Or a new size", "Au size mpya")) }, modifier = Modifier.fillMaxWidth()
+                    SizeField(
+                        label = tr("Size bought (pick, or type a new size)", "Size uliyonunua (chagua, au andika mpya)"),
+                        existing = sizes.map { it.label },
+                        value = pickedSize ?: "",
+                        onChange = { pickedSize = it.ifBlank { null } }
                     )
                 }
                 if (item.unit == "sq ft") {
@@ -289,13 +295,12 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                     Text(tr("New average cost: ${Money(avg).formatted} per ${item.unit}", "Gharama mpya ya wastani: ${Money(avg).formatted} kwa ${item.unit}"), color = TextMuted)
                 }
                 Text(tr("How did you pay?", "Ulilipa vipi?"), color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        PaymentMethod.CASH to tr("Cash", "Taslimu"),
-                        PaymentMethod.MPESA to "M-Pesa",
-                        PaymentMethod.CREDIT to tr("On credit", "Deni")
-                    ).forEach { (m, label) ->
-                        FilterChip(selected = method == m, onClick = { method = m }, label = { Text(label) })
+                androidx.compose.foundation.layout.Row(
+                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    (com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni"))).forEach { (code, label) ->
+                        FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
                     }
                 }
             }
@@ -303,7 +308,13 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
             TextButton(enabled = q != null && q > 0 && c != null && (sizes.isEmpty() || !pickedSize.isNullOrBlank()), onClick = {
-                viewModel.receiveStock(item.id, q!!, c!!, method, sizeLabel = pickedSize) { }
+                val method = when (payCode) {
+                    "1010" -> PaymentMethod.CASH
+                    "1020" -> PaymentMethod.MPESA
+                    "CREDIT" -> PaymentMethod.CREDIT
+                    else -> PaymentMethod.BANK
+                }
+                viewModel.receiveStock(item.id, q!!, c!!, method, sizeLabel = pickedSize, paidFromCode = payCode.takeIf { it != "CREDIT" }) { }
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }
         }

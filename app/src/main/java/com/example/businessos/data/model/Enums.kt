@@ -131,6 +131,7 @@ enum class JournalSourceType {
     TRANSFER,
     MONEY_IN,
     CASH_ADJUSTMENT,
+    PRODUCTION,
     MANUAL
 }
 
@@ -157,7 +158,10 @@ enum class StockMovementType {
     JOB_PART,
     ADJUSTMENT,
     VOID_SALE,
-    VOID_JOB
+    VOID_JOB,
+    PRODUCTION_USED,
+    PRODUCTION_OUTPUT,
+    SCRAP_IN
 }
 
 enum class DocumentType {
