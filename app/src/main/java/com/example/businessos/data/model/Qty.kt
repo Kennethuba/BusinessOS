@@ -16,6 +16,7 @@ object Qty {
         val t = text.trim().replace(',', '.')
         if (t.isEmpty() || t == ".") return null
         if (!Regex("^\\d*\\.?\\d*$").matches(t)) return null
+        if (t.substringBefore('.').length > 9) return null
         return try {
             java.math.BigDecimal(t).multiply(java.math.BigDecimal(ONE))
                 .setScale(0, java.math.RoundingMode.HALF_UP).toLong()

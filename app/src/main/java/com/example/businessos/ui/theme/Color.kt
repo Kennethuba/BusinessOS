@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 // Adaptive theme backgrounds (Default: Crisp White)
 val DarkBackground: Color
-    get() = if (ThemeManager.isDarkMode.value) Color(0xFF1C1310) else Color(0xFFF4ECDF)
+    get() = if (ThemeManager.isDarkMode.value) Color(0xFF1C1310) else Color(0xFFE9DCC6)
 
 val DarkSurface: Color
     get() = if (ThemeManager.isDarkMode.value) Color(0xFF281C17) else Color(0xFFFBF6EE)

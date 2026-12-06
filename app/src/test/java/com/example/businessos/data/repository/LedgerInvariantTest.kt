@@ -271,6 +271,31 @@ class LedgerInvariantTest {
     }
 
     @Test
+    fun reviewFixesHold() = runBlocking {
+        val item = repo.createItem("Belt", Money(100_000), Money(80_000), initialStock = 10_000L, costPrice = Money(50_000)).getOrThrow()
+        // The same name twice is refused (any capitalisation) and the first item survives.
+        assertTrue(repo.createItem("belt", Money(1), Money(1)).isFailure)
+        assertEquals(10_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        // A credit sale must name the customer who owes it.
+        val line = SaleLineItem(item.id, "Belt", 1_000L, Money(100_000), Money(50_000))
+        assertTrue(repo.recordSale(null, null, listOf(line), paymentMethod = PaymentMethod.CREDIT).isFailure)
+        // A split sale, once voided, gives cash and M-Pesa back to where each came from.
+        val cash0 = balanceOf("1010"); val mpesa0 = balanceOf("1020")
+        val sale = repo.recordSale(
+            null, null, listOf(line), paymentMethod = PaymentMethod.SPLIT,
+            cashPaid = Money(30_000), mpesaPaid = Money(70_000)
+        ).getOrThrow()
+        assertEquals(cash0 + 30_000L, balanceOf("1010"))
+        assertEquals(mpesa0 + 70_000L, balanceOf("1020"))
+        repo.voidSale(sale.id, "test").getOrThrow()
+        assertEquals(cash0, balanceOf("1010"))
+        assertEquals(mpesa0, balanceOf("1020"))
+        assertBooksBalance()
+        // Huge numbers are refused instead of wrapping around.
+        assertEquals(null, com.example.businessos.data.model.Qty.parse("12345678901234567890"))
+    }
+
+    @Test
     fun newBusinessOnlyHasOpeningBalances() {
         assertEquals(0L, scalar("SELECT COUNT(*) FROM items"))
         assertEquals(0L, scalar("SELECT COUNT(*) FROM customers"))

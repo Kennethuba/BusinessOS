@@ -351,6 +351,7 @@ class BusinessOsRepository(
         if (cleanSizes.map { it.label }.toSet().size != cleanSizes.size) throw IllegalArgumentException("The same size is listed twice")
         val stockTotal = if (cleanSizes.isEmpty()) initialStock else cleanSizes.sumOf { it.qty }
         val bizId = getActiveBusinessId()
+        if (itemDao.countByName(bizId, name.trim()) > 0) throw IllegalArgumentException("You already have an item called ${name.trim()}")
         val itemId = UUID.randomUUID().toString()
         val item = ItemEntity(
             id = itemId,
@@ -537,6 +538,14 @@ class BusinessOsRepository(
                 BomLineEntity(UUID.randomUUID().toString(), bizId, bomId, it.itemId, it.qty, if (it.byProduct) "BYPRODUCT" else "COMPONENT")
             })
         }
+    }
+
+    /** The account money lands in when a customer pays by [method]. */
+    private fun receiptAccountCode(method: PaymentMethod): String = when (method) {
+        PaymentMethod.CASH -> "1010"
+        PaymentMethod.MPESA -> "1020"
+        PaymentMethod.BANK -> "1030"
+        else -> throw IllegalArgumentException("Choose cash, M-Pesa or bank")
     }
 
     private fun blendCost(oldQty: Long, oldCents: Long, addQty: Long, addCents: Long): Long {
@@ -796,6 +805,9 @@ class BusinessOsRepository(
         val bizId = getActiveBusinessId()
         val userId = getActiveUserId()
         if (items.isEmpty()) throw IllegalArgumentException("Cannot record an empty sale")
+        if (paymentMethod == PaymentMethod.CREDIT && customerId == null) {
+            throw IllegalArgumentException("Choose the customer who owes this, so the debt is not lost")
+        }
 
         val subtotal = items.fold(Money.ZERO) { acc, item -> acc + item.subtotal }
         val total = (subtotal - discount).coerceAtLeast(Money.ZERO)
@@ -977,7 +989,28 @@ class BusinessOsRepository(
             val revenueAccount = accountDao.getAccountByCode("4010", bizId)
             val saleMoney = Money(sale.totalCents)
 
-            if (cashAccount != null && revenueAccount != null && saleMoney > Money.ZERO) {
+            if (sale.paymentMethod == PaymentMethod.SPLIT && revenueAccount != null && saleMoney > Money.ZERO) {
+                // A split sale was paid partly in cash and partly M-Pesa: give each back to where it went.
+                val paidLines = journalEntryDao.getBySource(bizId, JournalSourceType.SALE, saleId)
+                    .flatMap { journalLineDao.getByEntry(it.id) }
+                    .filter { l ->
+                        l.debitCents > 0 && accountDao.getAccountById(l.accountId, bizId)?.code.let { it == "1010" || it == "1020" }
+                    }
+                postJournalEntry(
+                    businessId = bizId,
+                    date = System.currentTimeMillis(),
+                    description = "VOID Sale ${sale.saleNumber} ($reason)",
+                    sourceType = JournalSourceType.VOID_REVERSAL,
+                    sourceId = saleId,
+                    side = sale.side,
+                    lines = listOf(JournalLineItem(revenueAccount.id, revenueAccount.code, revenueAccount.name, debit = saleMoney)) +
+                        paidLines.mapNotNull { l ->
+                            accountDao.getAccountById(l.accountId, bizId)?.let { a ->
+                                JournalLineItem(a.id, a.code, a.name, credit = Money(l.debitCents))
+                            }
+                        }
+                )
+            } else if (cashAccount != null && revenueAccount != null && saleMoney > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,
                     date = System.currentTimeMillis(),
@@ -1087,8 +1120,7 @@ class BusinessOsRepository(
                 )
             )
 
-            val cashAccCode = if (paymentMethod == PaymentMethod.MPESA) "1020" else "1010"
-            val cashAccount = accountDao.getAccountByCode(cashAccCode, bizId)
+            val cashAccount = accountDao.getAccountByCode(receiptAccountCode(paymentMethod), bizId)
             val arAccount = accountDao.getAccountByCode("1200", bizId)
 
             if (cashAccount != null && arAccount != null && amountPaid > Money.ZERO) {
@@ -1620,6 +1652,8 @@ class BusinessOsRepository(
         database.withTransaction {
             val inv = invoiceDao.getInvoiceById(invoiceId, bizId)
                 ?: throw IllegalArgumentException("Invoice not found")
+            if (amount <= Money.ZERO) throw IllegalArgumentException("Enter an amount more than zero")
+            if (amount.cents > inv.balanceDueCents) throw IllegalArgumentException("That is more than the ${Money(inv.balanceDueCents).formatted} still owed on this invoice")
 
             val newPaid = Money(inv.paidAmountCents) + amount
             val newBalance = (Money(inv.totalAmountCents) - newPaid).coerceAtLeast(Money.ZERO)
@@ -1631,7 +1665,7 @@ class BusinessOsRepository(
                 customerDao.updateBalanceCents(inv.customerId, bizId, -amount.cents)
             }
 
-            val cashAccount = accountDao.getAccountByCode(if (paymentMethod == PaymentMethod.MPESA) "1020" else "1010", bizId)
+            val cashAccount = accountDao.getAccountByCode(receiptAccountCode(paymentMethod), bizId)
             val arAccount = accountDao.getAccountByCode("1200", bizId)
 
             if (cashAccount != null && arAccount != null && amount > Money.ZERO) {

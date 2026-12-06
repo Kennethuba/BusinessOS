@@ -46,7 +46,7 @@ fun Modifier.raised(shape: Shape, level: Dp = 6.dp, pressed: Boolean = false): M
     val tint = if (ThemeManager.isDarkMode.value) Color.Black else WarmShadow
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .shadow(lift, shape, clip = false, ambientColor = tint.copy(alpha = 0.40f), spotColor = tint.copy(alpha = 0.75f))
+        .shadow(lift, shape, clip = false, ambientColor = tint.copy(alpha = 0.55f), spotColor = tint.copy(alpha = 0.90f))
 }
 
 /** Light on the top-left edge, shade on the bottom-right edge. */
@@ -71,8 +71,15 @@ fun Card(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val dark = ThemeManager.isDarkMode.value
+    val sheen = Brush.verticalGradient(
+        colorStops = arrayOf(0f to Color.White.copy(alpha = if (dark) 0.07f else 0.30f), 0.45f to Color.Transparent)
+    )
     androidx.compose.material3.Card(
-        modifier = modifier.raised(shape, 6.dp),
+        modifier = modifier
+            .raised(shape, 11.dp)
+            .clip(shape)
+            .drawWithContent { drawContent(); drawRect(sheen) },
         shape = shape,
         colors = colors,
         elevation = elevation,
@@ -100,7 +107,7 @@ fun Button(
     androidx.compose.material3.Button(
         onClick = onClick,
         modifier = modifier
-            .raised(shape, if (enabled) 7.dp else 0.dp, pressed)
+            .raised(shape, if (enabled) 9.dp else 0.dp, pressed)
             .clip(shape)
             .then(if (enabled) Modifier.drawWithContent { drawContent(); drawRect(gloss) } else Modifier),
         enabled = enabled,

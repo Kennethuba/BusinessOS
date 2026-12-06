@@ -500,19 +500,19 @@ fun DeniLedgerScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            val amount = paymentAmountInput.toDoubleOrNull()
-                            if (amount != null && amount > 0) {
+                            val amount = paymentAmountInput.replace(",", "").trim().toDoubleOrNull()
+                            if (amount != null && amount > 0 && amount < 1e10) {
                                 viewModel.recordPayment(
                                     paymentTargetCustomer!!.id,
                                     Money.fromShillingsDouble(amount),
                                     paymentMethod,
                                     if (paymentMethod == PaymentMethod.MPESA) mpesaCodeInput.ifBlank { null } else null
                                 )
+                                paymentTargetCustomer = null
+                                showMpesaPasteBox = false
+                                parsedMpesaInfo = null
+                                mpesaCodeInput = ""
                             }
-                            paymentTargetCustomer = null
-                            showMpesaPasteBox = false
-                            parsedMpesaInfo = null
-                            mpesaCodeInput = ""
                             mpesaSmsInput = ""
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = StatusGreen, contentColor = TextOnAccent)

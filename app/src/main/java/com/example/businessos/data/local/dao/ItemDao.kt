@@ -21,8 +21,11 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE businessId = :businessId AND stockQty <= lowStockThreshold AND isActive = 1")
     fun observeLowStockItems(businessId: String): Flow<List<ItemEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItem(item: ItemEntity)
+
+    @Query("SELECT COUNT(*) FROM items WHERE businessId = :businessId AND LOWER(name) = LOWER(:name)")
+    suspend fun countByName(businessId: String, name: String): Int
 
     @Update
     suspend fun updateItem(item: ItemEntity)
