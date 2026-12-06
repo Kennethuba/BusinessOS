@@ -1,5 +1,7 @@
 package com.example.businessos.ui.shell
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Palette
@@ -64,9 +66,9 @@ import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewList
-import androidx.compose.material3.Button
+import com.example.businessos.ui.components.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
+import com.example.businessos.ui.components.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -590,7 +592,10 @@ fun AppShell(
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = DarkSurface) {
+                NavigationBar(
+                    containerColor = DarkSurface,
+                    modifier = Modifier.shadow(14.dp, ambientColor = Color(0xFF3B1F12).copy(alpha = 0.4f), spotColor = Color(0xFF3B1F12))
+                ) {
                     ShellNavItem(tab == ShellTab.HOME, Icons.Default.Home, AppLanguageManager.tr("Home", "Mwanzo")) { tab = ShellTab.HOME }
                     ShellNavItem(tab == ShellTab.DATA_ENTRY, Icons.Default.EditNote, AppLanguageManager.tr("Work", "Kazi")) { tab = ShellTab.DATA_ENTRY }
                     if (can(Permission.MANAGE_STAFF)) ShellNavItem(false, Icons.Default.Group, AppLanguageManager.tr("Team", "Timu")) { onNavigateToStaff() }
