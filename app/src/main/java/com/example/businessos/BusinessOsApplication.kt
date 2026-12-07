@@ -78,7 +78,18 @@ class BusinessOsApplication : Application() {
     val viewModelFactory: ViewModelFactory by lazy {
         ViewModelFactory(
             authRepository = authRepository,
-            businessRepository = businessOsRepository
+            businessRepository = businessOsRepository,
+            assistantProvider = {
+                com.example.businessos.assistant.AssistantViewModel(
+                    com.example.businessos.assistant.ClaudeApiBackend(assistantKeys),
+                    assistantKeys,
+                    com.example.businessos.assistant.AssistantTools(database, businessOsRepository)
+                )
+            }
         )
+    }
+
+    val assistantKeys: com.example.businessos.assistant.AssistantKeyStore by lazy {
+        com.example.businessos.assistant.AssistantKeyStore(this)
     }
 }
