@@ -309,6 +309,8 @@ class BusinessOsRepository(
 
     suspend fun getSaleItems(saleId: String): List<SaleItemEntity> = saleItemDao.getBySale(saleId)
 
+    fun reportEngine() = com.example.businessos.ui.reports.ReportEngine(database) { getActiveBusinessId() }
+
     suspend fun businessName(): String =
         businessDao.getBusinessById(getActiveBusinessId())?.name.orEmpty()
 
@@ -437,7 +439,9 @@ class BusinessOsRepository(
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         note: String = "",
         sizeLabel: String? = null,
-        paidFromCode: String? = null
+        paidFromCode: String? = null,
+        supplierId: String? = null,
+        newSupplierName: String? = null
     ): Result<Unit> = runCatching {
         checkPermission(Permission.EDIT_STOCK)
         if (quantity <= 0) throw IllegalArgumentException("Quantity must be more than zero")
@@ -488,6 +492,21 @@ class BusinessOsRepository(
                 }
                 val pay = accountDao.getAccountByCode(payCode, bizId)
                     ?: throw IllegalStateException("Payment account missing")
+                if (payCode == "2010") {
+                    // Buying on credit: the money is owed to a named supplier, so it can be paid off later.
+                    val sid = when {
+                        !newSupplierName.isNullOrBlank() -> {
+                            val s = SupplierEntity(id = UUID.randomUUID().toString(), businessId = bizId, name = newSupplierName.trim())
+                            supplierDao.insertSupplier(s)
+                            s.id
+                        }
+                        supplierId != null -> supplierId
+                        else -> throw IllegalArgumentException("Choose the supplier you owe, or type a new supplier name")
+                    }
+                    val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
+                        ?: throw IllegalArgumentException("Supplier not found")
+                    supplierDao.adjustPayable(sup.id, bizId, total.cents)
+                }
                 postJournalEntry(
                     businessId = bizId,
                     date = System.currentTimeMillis(),
@@ -1310,21 +1329,61 @@ class BusinessOsRepository(
                 )
             )
 
-            // If entering INVOICED stage, create garage invoice
+            // Entering INVOICED: bill labour and every part used, and move the parts' cost out of stock.
             if (next == JobStage.INVOICED && job.invoiceId == null) {
-                val invRes = createInvoice(
-                    customerId = null,
-                    customerName = job.customerName,
-                    customerPhone = job.customerPhone,
-                    items = listOf(
+                val parts = jobPartDao.getByJob(jobCardId)
+                val lines = ArrayList<InvoiceLineItem>()
+                if (job.laborCostCents > 0L) {
+                    lines.add(
                         InvoiceLineItem(
-                            description = "Service/Labor for ${job.vehiclePlate} (${job.vehicleMake} ${job.vehicleModel})",
+                            description = "Labour for ${job.vehiclePlate} (${job.vehicleMake} ${job.vehicleModel})".trim(),
                             unitPrice = Money(job.laborCostCents)
                         )
-                    ),
+                    )
+                }
+                var partsCost = Money.ZERO
+                for (p in parts) {
+                    val whole = p.quantity % 1000L == 0L && p.quantity >= 1000L
+                    lines.add(
+                        if (whole) InvoiceLineItem(
+                            itemId = p.itemId, description = p.partName, qty = (p.quantity / 1000L).toInt(),
+                            unitPrice = Money(p.unitPriceCents), costPrice = Money(p.costPriceCents)
+                        ) else InvoiceLineItem(
+                            itemId = p.itemId, description = "${p.partName} (x${Qty.format(p.quantity)})", qty = 1,
+                            unitPrice = Money(p.unitPriceCents).timesQty(p.quantity),
+                            costPrice = Money(p.costPriceCents).timesQty(p.quantity)
+                        )
+                    )
+                    if (p.isStockDeducted && p.itemId != null) {
+                        partsCost += Money(p.costPriceCents).timesQty(p.quantity)
+                    }
+                }
+                val invRes = createInvoice(
+                    customerId = job.customerId,
+                    customerName = job.customerName,
+                    customerPhone = job.customerPhone,
+                    items = lines,
                     side = BusinessSide.GARAGE
                 )
-                jobCardDao.linkInvoice(jobCardId, bizId, invRes.getOrThrow().id)
+                val invoice = invRes.getOrThrow()
+                jobCardDao.linkInvoice(jobCardId, bizId, invoice.id)
+
+                val cogs = accountDao.getAccountByCode("5010", bizId)
+                val inventory = accountDao.getAccountByCode("1300", bizId)
+                if (partsCost > Money.ZERO && cogs != null && inventory != null) {
+                    postJournalEntry(
+                        businessId = bizId,
+                        date = invoice.issueDate,
+                        description = "Parts used on ${job.jobNumber} (${job.vehiclePlate})",
+                        sourceType = JournalSourceType.INVOICE,
+                        sourceId = invoice.id,
+                        side = BusinessSide.GARAGE,
+                        lines = listOf(
+                            JournalLineItem(cogs.id, cogs.code, cogs.name, debit = partsCost),
+                            JournalLineItem(inventory.id, inventory.code, inventory.name, credit = partsCost)
+                        )
+                    )
+                }
             }
             next
         }
@@ -1521,10 +1580,15 @@ class BusinessOsRepository(
         itemDescription: String,
         totalAmount: Money,
         depositAmount: Money,
-        dueDate: Long
+        dueDate: Long,
+        depositMethod: PaymentMethod = PaymentMethod.CASH
     ): Result<LayawayEntity> = runCatching {
         checkPermission(Permission.MAKE_SALE)
         val bizId = getActiveBusinessId()
+        if (customerName.isBlank()) throw IllegalArgumentException("Enter the customer's name")
+        if (totalAmount <= Money.ZERO) throw IllegalArgumentException("Enter the total price")
+        if (depositAmount < Money.ZERO) throw IllegalArgumentException("Deposit cannot be negative")
+        if (depositAmount > totalAmount) throw IllegalArgumentException("The deposit is more than the total price")
         val balanceDue = (totalAmount - depositAmount).coerceAtLeast(Money.ZERO)
 
         database.withTransaction {
@@ -1543,8 +1607,33 @@ class BusinessOsRepository(
                 status = if (balanceDue == Money.ZERO) "COMPLETED" else "ACTIVE"
             )
             layawayDao.insertLayaway(layaway)
+            postLayawayMoney(bizId, layaway, depositAmount, depositMethod, "Deposit")
             layaway
         }
+    }
+
+    /** Money held for a customer's layaway is a liability until it is paid in full, then it becomes a sale. */
+    private suspend fun postLayawayMoney(bizId: String, layaway: LayawayEntity, amount: Money, method: PaymentMethod, what: String) {
+        if (amount <= Money.ZERO) return
+        ensureDefaultAccounts(bizId)
+        val held = accountDao.getAccountByCode("2040", bizId) ?: AccountEntity(
+            UUID.randomUUID().toString(), bizId, "2040", "Customer Deposits (Layaway)",
+            AccountCategory.LIABILITY, AccountSubCategory.CURRENT_LIABILITY, isSystemAccount = true
+        ).also { accountDao.insertAccount(it) }
+        val money = accountDao.getAccountByCode(receiptAccountCode(method), bizId)
+            ?: throw IllegalStateException("Payment account missing")
+        postJournalEntry(
+            businessId = bizId,
+            date = System.currentTimeMillis(),
+            description = "$what on ${layaway.layawayNumber} (${layaway.customerName})",
+            sourceType = JournalSourceType.CUSTOMER_PAYMENT,
+            sourceId = layaway.id,
+            side = BusinessSide.SHOP,
+            lines = listOf(
+                JournalLineItem(money.id, money.code, money.name, debit = amount),
+                JournalLineItem(held.id, held.code, held.name, credit = amount)
+            )
+        )
     }
 
     suspend fun recordLayawayPayment(
@@ -1553,9 +1642,14 @@ class BusinessOsRepository(
         paymentMethod: PaymentMethod = PaymentMethod.CASH
     ): Result<Unit> = runCatching {
         checkPermission(Permission.TAKE_PAYMENT)
+        val bizId = getActiveBusinessId()
         database.withTransaction {
             val layaway = layawayDao.getLayawayById(layawayId)
                 ?: throw IllegalArgumentException("Layaway not found")
+            if (paymentAmount <= Money.ZERO) throw IllegalArgumentException("Enter an amount more than zero")
+            if (paymentAmount.cents > layaway.balanceDueCents) {
+                throw IllegalArgumentException("That is more than the ${Money(layaway.balanceDueCents).formatted} still owed")
+            }
             val newDeposit = Money(layaway.depositAmountCents) + paymentAmount
             val newBalance = (Money(layaway.totalAmountCents) - newDeposit).coerceAtLeast(Money.ZERO)
             val updated = layaway.copy(
@@ -1564,6 +1658,27 @@ class BusinessOsRepository(
                 status = if (newBalance == Money.ZERO) "COMPLETED" else "ACTIVE"
             )
             layawayDao.updateLayaway(updated)
+            postLayawayMoney(bizId, layaway, paymentAmount, paymentMethod, "Payment")
+            if (newBalance == Money.ZERO) {
+                // Paid in full: the money held becomes a sale.
+                val held = accountDao.getAccountByCode("2040", bizId)
+                val sales = accountDao.getAccountByCode("4010", bizId)
+                if (held != null && sales != null) {
+                    val total = Money(layaway.totalAmountCents)
+                    postJournalEntry(
+                        businessId = bizId,
+                        date = System.currentTimeMillis(),
+                        description = "Layaway ${layaway.layawayNumber} paid in full (${layaway.customerName})",
+                        sourceType = JournalSourceType.SALE,
+                        sourceId = layaway.id,
+                        side = BusinessSide.SHOP,
+                        lines = listOf(
+                            JournalLineItem(held.id, held.code, held.name, debit = total),
+                            JournalLineItem(sales.id, sales.code, sales.name, credit = total)
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -1698,6 +1813,35 @@ class BusinessOsRepository(
         )
         supplierDao.insertSupplier(supplier)
         supplier
+    }
+
+    /** Pays money owed to a supplier from cash, M-Pesa or a bank. */
+    suspend fun paySupplier(supplierId: String, amount: Money, paidFromCode: String, note: String = ""): Result<Unit> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        val bizId = getActiveBusinessId()
+        database.withTransaction {
+            val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == supplierId }
+                ?: throw IllegalArgumentException("Supplier not found")
+            if (amount <= Money.ZERO) throw IllegalArgumentException("Enter an amount more than zero")
+            if (amount.cents > sup.balanceCents) {
+                throw IllegalArgumentException("You only owe ${sup.name} ${Money(sup.balanceCents).formatted}")
+            }
+            val payable = accountDao.getAccountByCode("2010", bizId) ?: throw IllegalStateException("Payables account missing")
+            val from = accountDao.getAccountByCode(paidFromCode, bizId) ?: throw IllegalArgumentException("Choose where the money came from")
+            supplierDao.adjustPayable(sup.id, bizId, -amount.cents)
+            postJournalEntry(
+                businessId = bizId,
+                date = System.currentTimeMillis(),
+                description = "Paid ${sup.name}${if (note.isBlank()) "" else " ($note)"}",
+                sourceType = JournalSourceType.SUPPLIER_PAYMENT,
+                sourceId = sup.id,
+                side = BusinessSide.SHOP,
+                lines = listOf(
+                    JournalLineItem(payable.id, payable.code, payable.name, debit = amount),
+                    JournalLineItem(from.id, from.code, from.name, credit = amount)
+                )
+            )
+        }
     }
 
     // ── Staff Management & Security ──────────────────────────────────────────

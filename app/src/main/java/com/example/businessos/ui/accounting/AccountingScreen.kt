@@ -66,6 +66,8 @@ fun AccountingScreen(
 
     var expenseForm by remember { mutableStateOf<FormPrefill?>(null) }
     var showAddBank by remember { mutableStateOf(false) }
+    var showFullReports by remember { mutableStateOf(false) }
+    var payingSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
     var receiveForm by remember { mutableStateOf<FormPrefill?>(null) }
     var detailAccount by remember { mutableStateOf<AccountEntity?>(null) }
     val activity by viewModel.activity.collectAsState()
@@ -205,7 +207,8 @@ fun AccountingScreen(
                     onPayInvoice = { targetInvoiceForPayment = it }
                 )
                 2 -> SuppliersTab(
-                    suppliers = suppliers
+                    suppliers = suppliers,
+                    onPay = { payingSupplier = it }
                 )
                 3 -> GeneralLedgerTab(
                     accounts = accounts,
@@ -219,7 +222,8 @@ fun AccountingScreen(
                     trialBalance = trialBalanceReport,
                     arAgeing = arAgeingReport,
                     apAgeing = apAgeingReport,
-                    onRefresh = { viewModel.refreshReports() }
+                    onRefresh = { viewModel.refreshReports() },
+                    onOpenFull = { showFullReports = true }
                 )
                 5 -> DailyCashUpTab(
                     sales = sales,
@@ -259,6 +263,25 @@ fun AccountingScreen(
         )
     }
 
+    if (showFullReports) {
+        val sess by viewModel.session.collectAsState()
+        var bizName by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) { bizName = runCatching { viewModel.businessName() }.getOrDefault("") }
+        val garage = sess?.isGarageEnabled == true
+        val shop = sess?.isShopEnabled != false
+        com.example.businessos.ui.reports.ReportsCenter(
+            engine = viewModel.reportEngine(), businessName = bizName,
+            showShop = shop || !garage, showGarage = garage,
+            onClose = { showFullReports = false }
+        )
+    }
+    payingSupplier?.let { sup ->
+        PaySupplierForm(
+            supplier = sup, accounts = accounts,
+            onDismiss = { payingSupplier = null },
+            onConfirm = { amt, code -> viewModel.paySupplier(sup.id, amt, code) { payingSupplier = null } }
+        )
+    }
     if (showAddBank) {
         AddBankForm(
             onDismiss = { showAddBank = false },
@@ -603,7 +626,8 @@ private fun InvoicesTab(
 // ==========================================
 @Composable
 private fun SuppliersTab(
-    suppliers: List<SupplierEntity>
+    suppliers: List<SupplierEntity>,
+    onPay: (SupplierEntity) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -664,12 +688,15 @@ private fun SuppliersTab(
                             }
                         }
                         if (supplier.balanceCents > 0L) {
-                            Text(
-                                "Deni: ${Money(supplier.balanceCents).formatted}",
-                                color = StatusRed,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    "Deni: ${Money(supplier.balanceCents).formatted}",
+                                    color = StatusRed,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                TextButton(onClick = { onPay(supplier) }) { Text(AppLanguageManager.tr("Pay", "Lipa")) }
+                            }
                         }
                     }
                 }
@@ -752,7 +779,8 @@ private fun ReportsTab(
     trialBalance: TrialBalanceReport?,
     arAgeing: AccountsReceivableAgeingReport?,
     apAgeing: AccountsPayableAgeingReport?,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenFull: () -> Unit = {}
 ) {
     var reportType by remember { mutableStateOf(0) }
     var advanced by remember { mutableStateOf(false) }
@@ -766,6 +794,7 @@ private fun ReportsTab(
                 onClick = { advanced = !advanced; reportType = 0 },
                 label = { Text(com.example.businessos.ui.util.AppLanguageManager.tr("Advanced","Zaidi")) }
             )
+            Button(onClick = onOpenFull) { Text(com.example.businessos.ui.util.AppLanguageManager.tr("Full reports", "Ripoti kamili")) }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Filled.Refresh, contentDescription = AppLanguageManager.tr("Refresh", "Onyesha upya"), tint = AmberAccent)
             }

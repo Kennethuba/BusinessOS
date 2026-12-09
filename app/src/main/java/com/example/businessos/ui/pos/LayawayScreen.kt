@@ -205,9 +205,13 @@ fun LayawayScreen(
                 onDismiss = { showCreateDialog = false },
                 onConfirm = { name, phone, desc, total, deposit, dueDate ->
                     coroutineScope.launch {
-                        onCreateLayaway(name, phone, desc, total, deposit, dueDate)
-                        showCreateDialog = false
-                        snackbarHostState.showSnackbar(AppLanguageManager.tr("Layaway saved!", "Mauzo ya Awali yamehifadhiwa kikamilifu!"))
+                        try {
+                            onCreateLayaway(name, phone, desc, total, deposit, dueDate)
+                            showCreateDialog = false
+                            snackbarHostState.showSnackbar(AppLanguageManager.tr("Layaway saved!", "Mauzo ya Awali yamehifadhiwa kikamilifu!"))
+                        } catch (e: Exception) {
+                            snackbarHostState.showSnackbar(e.message ?: "Could not save")
+                        }
                     }
                 }
             )
@@ -219,9 +223,13 @@ fun LayawayScreen(
                 onDismiss = { targetPaymentLayaway = null },
                 onConfirm = { amount, method ->
                     coroutineScope.launch {
-                        onRecordPayment(targetPaymentLayaway!!.id, amount, method)
-                        targetPaymentLayaway = null
-                        snackbarHostState.showSnackbar(AppLanguageManager.tr("Payment of KSh ${amount.toInt()} confirmed!", "Malipo ya KSh ${amount.toInt()} yamethibitishwa!"))
+                        try {
+                            onRecordPayment(targetPaymentLayaway!!.id, amount, method)
+                            targetPaymentLayaway = null
+                            snackbarHostState.showSnackbar(AppLanguageManager.tr("Payment of KSh ${amount.toInt()} confirmed!", "Malipo ya KSh ${amount.toInt()} yamethibitishwa!"))
+                        } catch (e: Exception) {
+                            snackbarHostState.showSnackbar(e.message ?: "Could not save")
+                        }
                     }
                 }
             )

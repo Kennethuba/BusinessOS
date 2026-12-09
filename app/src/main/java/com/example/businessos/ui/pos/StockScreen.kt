@@ -252,6 +252,10 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
     var hideWid by remember { mutableStateOf("") }
     var hidePcs by remember { mutableStateOf("1") }
     var totalPaid by remember { mutableStateOf("") }
+    val suppliers by viewModel.suppliers.collectAsState()
+    var supplierId by remember { mutableStateOf<String?>(null) }
+    var newSupplier by remember { mutableStateOf("") }
+    val error by viewModel.errorMessage.collectAsState()
     val q = Qty.parse(qty)
     val c = money(cost)
     FullScreenForm(
@@ -303,19 +307,39 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                         FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
                     }
                 }
+                if (payCode == "CREDIT") {
+                    if (suppliers.isNotEmpty()) {
+                        PickField(
+                            label = tr("Supplier you owe", "Msambazaji unayemdai"),
+                            options = suppliers.map { it.id to it.name },
+                            selected = supplierId,
+                            onSelect = { supplierId = it; newSupplier = "" }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Or type a new supplier name", "Au andika jina la msambazaji mpya")) }
+                    )
+                }
+                error?.let { Text(it, color = com.example.businessos.ui.theme.StatusRed) }
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
         confirmButton = {
-            TextButton(enabled = q != null && q > 0 && c != null && (sizes.isEmpty() || !pickedSize.isNullOrBlank()), onClick = {
+            TextButton(enabled = q != null && q > 0 && c != null && (sizes.isEmpty() || !pickedSize.isNullOrBlank()) &&
+                (payCode != "CREDIT" || supplierId != null || newSupplier.isNotBlank()), onClick = {
                 val method = when (payCode) {
                     "1010" -> PaymentMethod.CASH
                     "1020" -> PaymentMethod.MPESA
                     "CREDIT" -> PaymentMethod.CREDIT
                     else -> PaymentMethod.BANK
                 }
-                viewModel.receiveStock(item.id, q!!, c!!, method, sizeLabel = pickedSize, paidFromCode = payCode.takeIf { it != "CREDIT" }) { }
-                onClose()
+                // The form stays open until the save works, so an error is never lost.
+                viewModel.receiveStock(
+                    item.id, q!!, c!!, method, sizeLabel = pickedSize, paidFromCode = payCode.takeIf { it != "CREDIT" },
+                    supplierId = supplierId, newSupplierName = newSupplier.ifBlank { null }
+                ) { onClose() }
             }) { Text(tr("Save", "Hifadhi")) }
         }
     )

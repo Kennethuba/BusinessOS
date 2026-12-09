@@ -151,6 +151,20 @@ class AccountingViewModel(
         }
     }
 
+    fun reportEngine() = repository.reportEngine()
+
+    suspend fun businessName(): String = repository.businessName()
+
+    fun paySupplier(supplierId: String, amount: Money, paidFromCode: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            repository.paySupplier(supplierId, amount, paidFromCode).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("Payment saved", "Malipo yamehifadhiwa")
+                refreshReports()
+                onDone()
+            }.onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
+        }
+    }
+
     fun createExpenseCategory(name: String, onCreated: (AccountEntity) -> Unit) {
         viewModelScope.launch {
             repository.createExpenseCategory(name).onSuccess {

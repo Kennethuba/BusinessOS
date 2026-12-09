@@ -404,7 +404,10 @@ class LedgerInvariantTest {
     fun buyingStockOnCreditOwesTheSupplierAndKeepsBooksBalanced() = runBlocking {
         val item = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 2000L, costPrice = Money(90_000)).getOrThrow()
         assertBooksBalance()
-        repo.receiveStock(item.id, 10_000, Money(95_000), PaymentMethod.CREDIT).getOrThrow()
+        // Credit needs a named supplier, so the debt can be paid off later.
+        assertTrue(repo.receiveStock(item.id, 10_000, Money(95_000), PaymentMethod.CREDIT).isFailure)
+        repo.receiveStock(item.id, 10_000, Money(95_000), PaymentMethod.CREDIT, newSupplierName = "Leather Co").getOrThrow()
+        assertEquals(950_000L, scalar("SELECT balanceCents FROM suppliers WHERE name='Leather Co'"))
         assertEquals(12000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
         assertEquals(950_000L, scalar("SELECT balanceCents FROM accounts WHERE code='2010'"))
         assertBooksBalance()
@@ -445,6 +448,48 @@ class LedgerInvariantTest {
         assertTrue(repo.createCustomer("Mama B", "0722000111").isSuccess)
         assertEquals(1L, countFor("customers", b.id))
         assertEquals(1L, countFor("customers", bizId))
+        assertBooksBalance()
+    }
+
+    @Test
+    fun payingASupplierReducesWhatIsOwed() = runBlocking {
+        val item = repo.createItem("Sole", Money(5_000), Money(4_000), unit = "pairs").getOrThrow()
+        repo.receiveStock(item.id, 10_000, Money(3_000), PaymentMethod.CREDIT, newSupplierName = "Sole Dealer").getOrThrow()
+        val supplierId = db.openHelper.readableDatabase.query("SELECT id FROM suppliers WHERE name='Sole Dealer'").use { c -> c.moveToFirst(); c.getString(0) }
+        assertEquals(30_000L, scalar("SELECT balanceCents FROM suppliers WHERE id='$supplierId'"))
+        assertTrue(repo.paySupplier(supplierId, Money(40_000), "1010").isFailure)
+        repo.paySupplier(supplierId, Money(10_000), "1020").getOrThrow()
+        assertEquals(20_000L, scalar("SELECT balanceCents FROM suppliers WHERE id='$supplierId'"))
+        assertEquals(20_000L, scalar("SELECT balanceCents FROM accounts WHERE code='2010'"))
+        assertEquals(50_000L - 10_000L, scalar("SELECT balanceCents FROM accounts WHERE code='1020'"))
+        assertBooksBalance()
+    }
+
+    @Test
+    fun layawayMoneyIsHeldThenBecomesASale() = runBlocking {
+        val before = scalar("SELECT balanceCents FROM accounts WHERE code='1010'")
+        val lay = repo.createLayaway("Mary", "0711111111", "Boots", Money(100_000), Money(30_000), System.currentTimeMillis() + 1000).getOrThrow()
+        assertEquals(before + 30_000L, scalar("SELECT balanceCents FROM accounts WHERE code='1010'"))
+        assertEquals(30_000L, scalar("SELECT balanceCents FROM accounts WHERE code='2040'"))
+        assertBooksBalance()
+        assertTrue(repo.recordLayawayPayment(lay.id, Money(80_000), PaymentMethod.CASH).isFailure)
+        repo.recordLayawayPayment(lay.id, Money(70_000), PaymentMethod.MPESA).getOrThrow()
+        assertEquals(0L, scalar("SELECT balanceCents FROM accounts WHERE code='2040'"))
+        assertEquals(100_000L, scalar("SELECT balanceCents FROM accounts WHERE code='4010'"))
+        assertBooksBalance()
+    }
+
+    @Test
+    fun garageInvoiceBillsPartsAndMovesTheirCostOutOfStock() = runBlocking {
+        val part = repo.createItem("Oil filter", Money(3_000), Money(2_500), initialStock = 5_000L, costPrice = Money(2_000)).getOrThrow()
+        val job = repo.createJobCard("KDA 123A", "Toyota", "Axio", "Joe", "0722222222", "Service", laborCost = Money(10_000)).getOrThrow()
+        repo.updateJobParts(job.id, listOf(com.example.businessos.data.model.PartItem(itemId = part.id, name = "Oil filter", unitPrice = Money(3_000), costPrice = Money(2_000), quantity = 2_000L))).getOrThrow()
+        assertEquals(3_000L, scalar("SELECT stockQty FROM items WHERE id='${part.id}'"))
+        repeat(6) { repo.advanceJobStage(job.id, null).getOrThrow() }
+        // Labour 100.00 plus 2 filters at 30.00 each.
+        assertEquals(16_000L, scalar("SELECT totalAmountCents FROM invoices"))
+        assertEquals(2L, scalar("SELECT COUNT(*) FROM invoice_items"))
+        assertEquals(4_000L, scalar("SELECT COALESCE(SUM(l.debitCents),0) FROM journal_lines l JOIN accounts a ON a.id=l.accountId WHERE a.code='5010'"))
         assertBooksBalance()
     }
 }

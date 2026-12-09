@@ -30,10 +30,10 @@ class LayawayViewModel(
         depositPaid: Money,
         dueDate: Long
     ) {
-        repository.createLayaway(customerName, customerPhone, description, totalAmount, depositPaid, dueDate)
+        repository.createLayaway(customerName, customerPhone, description, totalAmount, depositPaid, dueDate).getOrThrow()
     }
 
     suspend fun recordPayment(layawayId: String, amount: Money, method: PaymentMethod) {
-        repository.recordLayawayPayment(layawayId, amount, method)
+        repository.recordLayawayPayment(layawayId, amount, method).getOrThrow()
     }
 }

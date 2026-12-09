@@ -413,3 +413,42 @@ fun AddBankForm(onDismiss: () -> Unit, onConfirm: (name: String, balance: Money)
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } }
     )
 }
+
+
+/** Pay money owed to a supplier. Stays open when the amount is refused. */
+@Composable
+fun PaySupplierForm(
+    supplier: com.example.businessos.data.local.entity.SupplierEntity,
+    accounts: List<com.example.businessos.data.local.entity.AccountEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (amount: Money, paidFromCode: String) -> Unit
+) {
+    var amount by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf("1010") }
+    val parsed = Money.parseOrZero(amount.replace(",", ""))
+    FullScreenForm(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Pay ${supplier.name}", "Lipa ${supplier.name}"), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it }, singleLine = true,
+                    label = { Text(tr("Amount (KSh)", "Kiasi (KSh)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                )
+                Text(tr("You owe ${Money(supplier.balanceCents).formatted}", "Unamdai ${Money(supplier.balanceCents).formatted}"), color = TextMuted)
+                TextButton(onClick = { amount = Money(supplier.balanceCents).toFormattedDouble() }) { Text(tr("Pay all", "Lipa yote")) }
+                Text(tr("Paid from", "Imelipwa kutoka"), color = TextSecondary)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    payChoicesFor(accounts).forEach { (code, label) ->
+                        FilterChip(selected = from == code, onClick = { from = code }, label = { Text(label) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = parsed > Money.ZERO, onClick = { onConfirm(parsed, from) }) { Text(tr("Pay", "Lipa"), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } }
+    )
+}

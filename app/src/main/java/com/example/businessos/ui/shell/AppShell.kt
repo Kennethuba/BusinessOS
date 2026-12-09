@@ -191,12 +191,23 @@ fun AppShell(
             confirmButton = {
                 TextButton(onClick = {
                     pendingRestore = null
-                    when (val r = BackupRestoreHelper.restoreDatabaseFromUri(context, uri)) {
-                        is BackupRestoreHelper.RestoreResult.Success -> {
-                            (context.applicationContext as com.example.businessos.BusinessOsApplication).authRepository.logout()
-                            BackupRestoreHelper.restartApp(context)
+                    // Copying a database can take seconds: do it off the main thread so the app never freezes.
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        val r = BackupRestoreHelper.restoreDatabaseFromUri(context, uri)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            when (r) {
+                                is BackupRestoreHelper.RestoreResult.Success -> {
+                                    (context.applicationContext as com.example.businessos.BusinessOsApplication).authRepository.logout()
+                                    BackupRestoreHelper.restartApp(context)
+                                }
+                                // The database was closed to try the restore, so start fresh with the old data.
+                                is BackupRestoreHelper.RestoreResult.RolledBack -> {
+                                    android.widget.Toast.makeText(context, r.reason, android.widget.Toast.LENGTH_LONG).show()
+                                    BackupRestoreHelper.restartApp(context)
+                                }
+                                is BackupRestoreHelper.RestoreResult.Failure -> backupMessage = r.reason
+                            }
                         }
-                        is BackupRestoreHelper.RestoreResult.Failure -> backupMessage = r.reason
                     }
                 }) { Text(AppLanguageManager.tr("Restore", "Rudisha")) }
             }

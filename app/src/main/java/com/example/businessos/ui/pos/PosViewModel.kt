@@ -250,10 +250,13 @@ class PosViewModel(
         }
     }
 
-    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, sizeLabel: String? = null, paidFromCode: String? = null, onDone: () -> Unit) {
+    val suppliers: StateFlow<List<com.example.businessos.data.local.entity.SupplierEntity>> = repository.observeSuppliers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun receiveStock(itemId: String, qty: Long, unitCost: Money, method: PaymentMethod, sizeLabel: String? = null, paidFromCode: String? = null, supplierId: String? = null, newSupplierName: String? = null, onDone: () -> Unit) {
         viewModelScope.launch {
             _errorMessage.value = null
-            repository.receiveStock(itemId, qty, unitCost, method, sizeLabel = sizeLabel, paidFromCode = paidFromCode)
+            repository.receiveStock(itemId, qty, unitCost, method, sizeLabel = sizeLabel, paidFromCode = paidFromCode, supplierId = supplierId, newSupplierName = newSupplierName)
                 .onSuccess { _successMessage.value = "Stock added"; onDone() }
                 .onFailure { _errorMessage.value = it.message }
         }

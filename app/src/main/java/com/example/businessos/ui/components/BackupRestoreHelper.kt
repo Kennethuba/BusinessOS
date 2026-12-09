@@ -24,6 +24,7 @@ object BackupRestoreHelper {
     sealed class RestoreResult {
         object Success : RestoreResult()
         data class Failure(val reason: String) : RestoreResult()
+        data class RolledBack(val reason: String) : RestoreResult()
     }
 
     private val REQUIRED_TABLES = listOf("businesses", "users", "accounts", "journal_entries", "journal_lines")
@@ -106,7 +107,7 @@ object BackupRestoreHelper {
                     val target = File(dir, AppDatabase.DB_NAME + suffix)
                     if (saved.exists()) saved.copyTo(target, overwrite = true) else target.delete()
                 }
-                return RestoreResult.Failure("Restore failed. Your current data was kept.")
+                return RestoreResult.RolledBack("Restore failed. Your current data was kept.")
             } finally {
                 incoming.delete()
             }
