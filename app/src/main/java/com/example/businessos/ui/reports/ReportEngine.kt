@@ -318,7 +318,7 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
         out.add(listOf("Entries that do not balance", unbalanced.toString(), "0", if (unbalanced == 0L) "OK" else "DIFFERS"))
         val drift = rows(
             "SELECT a.code, a.name, a.balanceCents, COALESCE(SUM(CASE WHEN a.category IN ('ASSET','EXPENSE') THEN l.debitCents-l.creditCents ELSE l.creditCents-l.debitCents END),0) " +
-                "FROM accounts a LEFT JOIN journal_lines l ON l.accountId=a.id" +
+                "FROM accounts a LEFT JOIN journal_lines l ON l.accountId=a.id " +
                 "WHERE a.businessId=? GROUP BY a.id HAVING a.balanceCents <> COALESCE(SUM(CASE WHEN a.category IN ('ASSET','EXPENSE') THEN l.debitCents-l.creditCents ELSE l.creditCents-l.debitCents END),0)", biz
         )
         out.add(listOf("Accounts whose balance differs from their entries", drift.size.toString(), "0", if (drift.isEmpty()) "OK" else "DIFFERS"))
