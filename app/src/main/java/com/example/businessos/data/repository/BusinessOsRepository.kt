@@ -723,12 +723,57 @@ class BusinessOsRepository(
                     sizeLabel = sizeLabel
                 )
             )
+            // A count that differs from the book moves the stock asset, with the other side in Stock Loss / Gain.
+            val worth = Money(item.costPriceCents).timesQty(Math.abs(delta))
+            if (worth > Money.ZERO) {
+                ensureDefaultAccounts(bizId)
+                val inventory = accountDao.getAccountByCode("1300", bizId) ?: throw IllegalStateException("Inventory account missing")
+                val loss = accountOrCreate(bizId, "6180", "Stock Loss and Gain (Hasara ya Mzigo)", AccountCategory.EXPENSE, AccountSubCategory.OPERATING_EXPENSE)
+                postJournalEntry(
+                    businessId = bizId, date = System.currentTimeMillis(),
+                    description = "Stock count: ${item.name} ${if (delta < 0) "short" else "extra"} ${Qty.format(Math.abs(delta))}",
+                    sourceType = JournalSourceType.STOCK_ADJUSTMENT, sourceId = itemId, side = BusinessSide.SHOP,
+                    lines = if (delta < 0) listOf(
+                        JournalLineItem(loss.id, loss.code, loss.name, debit = worth),
+                        JournalLineItem(inventory.id, inventory.code, inventory.name, credit = worth)
+                    ) else listOf(
+                        JournalLineItem(inventory.id, inventory.code, inventory.name, debit = worth),
+                        JournalLineItem(loss.id, loss.code, loss.name, credit = worth)
+                    )
+                )
+            }
             writeAudit(
                 bizId, ActionType.STOCK_ADJUSTED, userId,
                 details = "Adjusted ${item.name} stock to ${Qty.format(physicalCount)}. Reason: $reason",
                 before = "${item.name}: ${Qty.format(item.stockQty)}"
             )
         }
+    }
+
+    private suspend fun accountOrCreate(
+        bizId: String, code: String, name: String, category: AccountCategory, sub: AccountSubCategory
+    ): AccountEntity = accountDao.getAccountByCode(code, bizId) ?: AccountEntity(
+        UUID.randomUUID().toString(), bizId, code, name, category, sub, isSystemAccount = true
+    ).also { accountDao.insertAccount(it) }
+
+    /** Cost of spare parts moving between stock and a job: out of stock into cost of goods, or back. */
+    private suspend fun postPartsCost(bizId: String, description: String, cost: Money, put: Boolean, sourceId: String) {
+        if (cost <= Money.ZERO) return
+        ensureDefaultAccounts(bizId)
+        val cogs = accountDao.getAccountByCode("5010", bizId) ?: throw IllegalStateException("Cost of goods account missing")
+        val inventory = accountDao.getAccountByCode("1300", bizId) ?: throw IllegalStateException("Inventory account missing")
+        postJournalEntry(
+            businessId = bizId, date = System.currentTimeMillis(), description = description,
+            sourceType = if (put) JournalSourceType.INVOICE else JournalSourceType.VOID_REVERSAL, sourceId = sourceId,
+            side = BusinessSide.GARAGE,
+            lines = if (put) listOf(
+                JournalLineItem(cogs.id, cogs.code, cogs.name, debit = cost),
+                JournalLineItem(inventory.id, inventory.code, inventory.name, credit = cost)
+            ) else listOf(
+                JournalLineItem(inventory.id, inventory.code, inventory.name, debit = cost),
+                JournalLineItem(cogs.id, cogs.code, cogs.name, credit = cost)
+            )
+        )
     }
 
     // ── Journal Posting Engine (Debits == Credits Invariant) ──────────────────
@@ -1243,6 +1288,7 @@ class BusinessOsRepository(
             for (p in existingParts) {
                 if (p.isStockDeducted && p.itemId != null && newParts.none { it.id == p.id }) {
                     itemDao.adjustStock(p.itemId, bizId, p.quantity)
+                    postPartsCost(bizId, "Parts returned from ${job.jobNumber} (${job.vehiclePlate})", Money(p.costPriceCents).timesQty(p.quantity), put = false, sourceId = jobCardId)
                     val cur = itemDao.getItemById(p.itemId, bizId)
                     stockMovementDao.insertMovement(
                         newMovement(
@@ -1263,15 +1309,24 @@ class BusinessOsRepository(
 
             jobPartDao.deleteByJob(jobCardId)
 
-            val childParts = newParts.map { p ->
+            val childParts = newParts.map { p0 ->
+                var p = p0
                 var stockDeducted = p.isStockDeducted
-                if (p.itemId != null && !stockDeducted) {
-                    itemDao.adjustStock(p.itemId, bizId, -p.quantity)
-                    val cur = itemDao.getItemById(p.itemId, bizId)
+                if (p0.itemId != null && !stockDeducted) {
+                    val stockItem = itemDao.getItemById(p0.itemId, bizId)
+                        ?: throw IllegalArgumentException("${p.name} is not in stock records")
+                    if (stockItem.stockQty < p.quantity) {
+                        throw IllegalArgumentException("Only ${Qty.format(stockItem.stockQty)} ${stockItem.unit} of ${stockItem.name} in stock")
+                    }
+                    // A part with no cost typed in is costed at the stock cost, so profit per job is true.
+                    if (p.costPrice <= Money.ZERO) p = p.copy(costPrice = Money(stockItem.costPriceCents))
+                    itemDao.adjustStock(p0.itemId, bizId, -p.quantity)
+                    postPartsCost(bizId, "Parts used on ${job.jobNumber} (${job.vehiclePlate})", p.costPrice.timesQty(p.quantity), put = true, sourceId = jobCardId)
+                    val cur = itemDao.getItemById(p0.itemId, bizId)
                     stockMovementDao.insertMovement(
                         newMovement(
                             businessId = bizId,
-                            itemId = p.itemId,
+                            itemId = p0.itemId,
                             type = StockMovementType.JOB_PART,
                             delta = -p.quantity,
                             balanceAfter = cur?.stockQty ?: 0L,
@@ -1341,7 +1396,6 @@ class BusinessOsRepository(
                         )
                     )
                 }
-                var partsCost = Money.ZERO
                 for (p in parts) {
                     val whole = p.quantity % 1000L == 0L && p.quantity >= 1000L
                     lines.add(
@@ -1354,9 +1408,6 @@ class BusinessOsRepository(
                             costPrice = Money(p.costPriceCents).timesQty(p.quantity)
                         )
                     )
-                    if (p.isStockDeducted && p.itemId != null) {
-                        partsCost += Money(p.costPriceCents).timesQty(p.quantity)
-                    }
                 }
                 val invRes = createInvoice(
                     customerId = job.customerId,
@@ -1368,22 +1419,6 @@ class BusinessOsRepository(
                 val invoice = invRes.getOrThrow()
                 jobCardDao.linkInvoice(jobCardId, bizId, invoice.id)
 
-                val cogs = accountDao.getAccountByCode("5010", bizId)
-                val inventory = accountDao.getAccountByCode("1300", bizId)
-                if (partsCost > Money.ZERO && cogs != null && inventory != null) {
-                    postJournalEntry(
-                        businessId = bizId,
-                        date = invoice.issueDate,
-                        description = "Parts used on ${job.jobNumber} (${job.vehiclePlate})",
-                        sourceType = JournalSourceType.INVOICE,
-                        sourceId = invoice.id,
-                        side = BusinessSide.GARAGE,
-                        lines = listOf(
-                            JournalLineItem(cogs.id, cogs.code, cogs.name, debit = partsCost),
-                            JournalLineItem(inventory.id, inventory.code, inventory.name, credit = partsCost)
-                        )
-                    )
-                }
             }
             next
         }
@@ -1419,9 +1454,12 @@ class BusinessOsRepository(
         paymentMethod: PaymentMethod = PaymentMethod.CASH,
         notes: String? = null,
         side: BusinessSide = BusinessSide.SHOP,
-        paidFromCode: String? = null
+        paidFromCode: String? = null,
+        supplierId: String? = null,
+        newSupplierName: String? = null
     ): Result<ExpenseEntity> = runCatching {
         checkPermission(Permission.RECORD_EXPENSE)
+        if (amount <= Money.ZERO) throw IllegalArgumentException("Enter an amount more than zero")
         val bizId = getActiveBusinessId()
         val userId = getActiveUserId()
 
@@ -1451,6 +1489,24 @@ class BusinessOsRepository(
             val cashAccount = accountDao.getAccountByCode(paidFromCode ?: payAccountCode(paymentMethod), bizId)
                 ?: throw IllegalStateException("The account you paid from is missing")
 
+            // A bill to pay later is owed to a named supplier, so it shows in what you owe and can be paid off.
+            var supplierNote: String? = null
+            if (cashAccount.code == "2010") {
+                val sid = when {
+                    !newSupplierName.isNullOrBlank() -> {
+                        val s = SupplierEntity(id = UUID.randomUUID().toString(), businessId = bizId, name = newSupplierName.trim())
+                        supplierDao.insertSupplier(s)
+                        s.id
+                    }
+                    supplierId != null -> supplierId
+                    else -> throw IllegalArgumentException("Choose who you owe, or type a new name")
+                }
+                val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
+                    ?: throw IllegalArgumentException("Supplier not found")
+                supplierDao.adjustPayable(sup.id, bizId, amount.cents)
+                supplierNote = "supplier:${sup.id}"
+            }
+
             if (amount > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,
@@ -1461,7 +1517,7 @@ class BusinessOsRepository(
                     side = side,
                     lines = listOf(
                         JournalLineItem(expAccount.id, expAccount.code, expAccount.name, debit = amount),
-                        JournalLineItem(cashAccount.id, cashAccount.code, cashAccount.name, credit = amount)
+                        JournalLineItem(cashAccount.id, cashAccount.code, cashAccount.name, credit = amount, narration = supplierNote)
                     )
                 )
             }
@@ -1493,6 +1549,21 @@ class BusinessOsRepository(
                 ?.let { en -> journalLineDao.getByEntry(en.id).firstOrNull { it.creditCents > 0 } }
                 ?.let { accountDao.getAccountById(it.accountId, bizId) }
             val cashAccount = originalPaidFrom ?: accountDao.getAccountByCode(payAccountCode(expense.paymentMethod), bizId)
+            if (cashAccount?.code == "2010") {
+                // An unpaid bill being cancelled: take it off the supplier too.
+                val tag = journalEntryDao.getBySource(bizId, JournalSourceType.EXPENSE, expenseId).firstOrNull()
+                    ?.let { en -> journalLineDao.getByEntry(en.id).firstOrNull { it.creditCents > 0 }?.notes }
+                val sid = tag?.removePrefix("supplier:")?.takeIf { tag.startsWith("supplier:") }
+                if (sid != null) {
+                    val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
+                    if (sup != null) {
+                        if (sup.balanceCents < expense.amountCents) {
+                            throw IllegalStateException("Part of this bill is already paid to ${sup.name}. Cancel that payment first.")
+                        }
+                        supplierDao.adjustPayable(sid, bizId, -expense.amountCents)
+                    }
+                }
+            }
             if (expAccount != null && cashAccount != null && amount > Money.ZERO) {
                 postJournalEntry(
                     businessId = bizId,

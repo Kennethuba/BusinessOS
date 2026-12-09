@@ -56,6 +56,24 @@ object BackupRestoreHelper {
         }
     }
 
+    /**
+     * Quietly keeps a copy of the data inside the app before an update, newest five kept.
+     * It protects against a bad update, not against losing the phone: share a backup for that.
+     */
+    fun autoBackup(context: Context): Boolean = try {
+        AppDatabase.getInstance(context).openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
+        val live = context.getDatabasePath(AppDatabase.DB_NAME)
+        if (!live.exists()) false else {
+            val dir = File(context.filesDir, "auto_backups").apply { mkdirs() }
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            live.copyTo(File(dir, "auto_$stamp.db"), overwrite = true)
+            dir.listFiles()?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
+            true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
     /** Checks that [file] is a healthy BusinessOS database that this app version can open. */
     fun validate(file: File): String? {
         var db: SQLiteDatabase? = null

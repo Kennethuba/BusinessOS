@@ -62,6 +62,7 @@ fun UpdateForm(onClose: () -> Unit) {
                             val i = info ?: return@Button
                             state = UpdateState.DOWNLOADING
                             scope.launch {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BackupRestoreHelper.autoBackup(context) }
                                 val file = AppUpdater.download(context, i) { progress = it }
                                 state = if (file == null) UpdateState.FAILED
                                 else if (AppUpdater.install(context, file)) UpdateState.AVAILABLE else UpdateState.NEEDS_PERMISSION

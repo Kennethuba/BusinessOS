@@ -244,8 +244,9 @@ fun AccountingScreen(
             prefill = pre,
             onCreateType = { name, done -> viewModel.createExpenseCategory(name, done) },
             onDismiss = { expenseForm = null },
-            onConfirm = { cat, title, amount, method, note, paidFrom ->
-                viewModel.recordExpense(cat, title, amount, method, note, paidFrom)
+            suppliers = suppliers,
+            onConfirm = { cat, title, amount, method, note, paidFrom, supId, newSup ->
+                viewModel.recordExpense(cat, title, amount, method, note, paidFrom, supId, newSup)
                 expenseForm = null
             }
         )

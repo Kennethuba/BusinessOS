@@ -492,4 +492,35 @@ class LedgerInvariantTest {
         assertEquals(4_000L, scalar("SELECT COALESCE(SUM(l.debitCents),0) FROM journal_lines l JOIN accounts a ON a.id=l.accountId WHERE a.code='5010'"))
         assertBooksBalance()
     }
+
+    @Test
+    fun everyKindOfEntryLeavesTheBooksCheckClean() = runBlocking {
+        val shoe = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 10_000L, costPrice = Money(90_000)).getOrThrow()
+        repo.receiveStock(shoe.id, 5_000L, Money(90_000), PaymentMethod.CASH).getOrThrow()
+        repo.receiveStock(shoe.id, 5_000L, Money(90_000), PaymentMethod.CREDIT, newSupplierName = "Maker").getOrThrow()
+        val sale = repo.recordSale(null, null, listOf(SaleLineItem(shoe.id, shoe.name, 2_000L, Money(150_000), Money(90_000))), paymentMethod = PaymentMethod.CASH).getOrThrow()
+        repo.voidSale(sale.id, "wrong").getOrThrow()
+        repo.recordSale(null, null, listOf(SaleLineItem(shoe.id, shoe.name, 1_000L, Money(150_000), Money(90_000))), paymentMethod = PaymentMethod.MPESA).getOrThrow()
+        repo.updateStockItemCount(shoe.id, 18_000L, "counted").getOrThrow()
+        repo.updateStockItemCount(shoe.id, 19_000L, "found one").getOrThrow()
+        repo.recordExpense("6010", "Rent", Money(20_000)).getOrThrow()
+        repo.recordExpense("6020", "Power bill", Money(7_000), PaymentMethod.CREDIT, paidFromCode = "2010", newSupplierName = "KPLC").getOrThrow()
+        val supplierId = db.openHelper.readableDatabase.query("SELECT id FROM suppliers WHERE name='KPLC'").use { c -> c.moveToFirst(); c.getString(0) }
+        assertEquals(7_000L, scalar("SELECT balanceCents FROM suppliers WHERE id='$supplierId'"))
+        repo.paySupplier(supplierId, Money(7_000), "1010").getOrThrow()
+        val lay = repo.createLayaway("Ann", "0733333333", "Boots", Money(50_000), Money(10_000), System.currentTimeMillis() + 1000).getOrThrow()
+        repo.recordLayawayPayment(lay.id, Money(40_000), PaymentMethod.CASH).getOrThrow()
+        val part = repo.createItem("Plug", Money(3_000), Money(2_500), initialStock = 5_000L, costPrice = Money(2_000)).getOrThrow()
+        val job = repo.createJobCard("KDB 1B", "Honda", "Fit", "Sam", "0744444444", "Service", laborCost = Money(5_000)).getOrThrow()
+        repo.updateJobParts(job.id, listOf(com.example.businessos.data.model.PartItem(itemId = part.id, name = "Plug", unitPrice = Money(3_000), quantity = 2_000L))).getOrThrow()
+        repo.updateJobParts(job.id, emptyList()).getOrThrow()
+        repo.updateJobParts(job.id, listOf(com.example.businessos.data.model.PartItem(itemId = part.id, name = "Plug", unitPrice = Money(3_000), quantity = 1_000L))).getOrThrow()
+        repeat(6) { repo.advanceJobStage(job.id, null).getOrThrow() }
+        assertBooksBalance()
+        val table = com.example.businessos.ui.reports.ReportEngine(db) { bizId }.booksCheck(bizId)
+        val bad = table.rows.filter { it[3] == "DIFFERS" }
+        assertTrue("Books check found: $bad", bad.isEmpty())
+        // The shelf count of the plug is 4, costed at the stock cost even though none was typed.
+        assertEquals(4_000L, scalar("SELECT stockQty FROM items WHERE id='${part.id}'"))
+    }
 }

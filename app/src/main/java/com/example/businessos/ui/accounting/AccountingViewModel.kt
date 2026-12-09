@@ -129,10 +129,12 @@ class AccountingViewModel(
         amount: Money,
         method: PaymentMethod,
         note: String,
-        paidFromCode: String? = null
+        paidFromCode: String? = null,
+        supplierId: String? = null,
+        newSupplierName: String? = null
     ) {
         viewModelScope.launch {
-            val res = repository.recordExpense(category, title, amount, method, note, paidFromCode = paidFromCode)
+            val res = repository.recordExpense(category, title, amount, method, note, paidFromCode = paidFromCode, supplierId = supplierId, newSupplierName = newSupplierName)
             res.onSuccess {
                 _userMessage.value = AppLanguageManager.tr("Expense saved: ${it.expenseNumber}", "Matumizi yamehifadhiwa: ${it.expenseNumber}")
                 refreshReports()

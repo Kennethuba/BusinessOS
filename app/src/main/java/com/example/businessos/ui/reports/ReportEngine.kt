@@ -35,7 +35,10 @@ enum class ReportKind(val label: String, val garage: Boolean, val shop: Boolean)
     JOBS("Jobs", true, false),
     INVOICES("Invoices", true, false),
     MECHANICS("Work per mechanic", true, false),
-    PARTS_USED("Parts used", true, false)
+    PARTS_USED("Parts used", true, false),
+    BILLS_OWED("Unpaid bills, by age", true, true),
+    PURCHASES("Purchases", true, true),
+    BOOKS_CHECK("Books check", true, true)
 }
 
 /** Reads the business's own records for any period. Everything here is read-only. */
@@ -197,6 +200,21 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
                     "Value is quantity times cost."
                 )
             }
+            ReportKind.BILLS_OWED -> billsOwed(biz)
+            ReportKind.PURCHASES -> {
+                val r = rows(
+                    "SELECT strftime('%Y-%m-%d', m.createdAt/1000,'unixepoch','localtime'), i.name, m.quantityDelta, m.unitCostCents, " +
+                        "m.quantityDelta*m.unitCostCents/1000, m.notes FROM stock_movements m JOIN items i ON i.id=m.itemId " +
+                        "WHERE m.businessId=? AND m.movementType='PURCHASE' AND m.createdAt>=? AND m.createdAt<? ORDER BY m.createdAt DESC LIMIT 500", biz, from, to
+                )
+                ReportTable(
+                    "Purchases", listOf("Day", "Item", "Qty", "Cost", "Total"),
+                    r.map { listOf(it[0], it[1], Qty.format(it[2].toLong()), m(it[3].toLong()), m(it[4].toLong())) },
+                    listOf("Total", "", "", "", m(r.sumOf { it[4].toLong() })),
+                    "Stock bought, from stock records. Expenses are in Expenses by type."
+                )
+            }
+            ReportKind.BOOKS_CHECK -> booksCheck(biz)
             ReportKind.JOBS -> {
                 val r = rows(
                     "SELECT jobNumber, vehiclePlate, customerName, stage, laborCostCents, partsCostCents, createdAt FROM job_cards " +
@@ -244,6 +262,93 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
                 )
             }
         }
+    }
+
+    /**
+     * Each unpaid credit sale or invoice, with how old it is. Payments are counted against the oldest bills first,
+     * so what is still unpaid is the newest bills; anything left over is shown as an earlier balance.
+     */
+    private fun billsOwed(biz: String): ReportTable {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val out = ArrayList<List<String>>()
+        val buckets = LongArray(4) // 0-30, 31-60, 61-90, over 90
+        fun put(customer: String, bill: String, date: Long?, amount: Long) {
+            if (amount <= 0L) return
+            val age = if (date == null) -1L else (now - date) / day
+            val b = when { age < 0 -> 3; age <= 30 -> 0; age <= 60 -> 1; age <= 90 -> 2; else -> 3 }
+            buckets[b] += amount
+            out.add(listOf(customer, bill, if (date == null) "earlier" else stamp(date), if (age < 0) "" else "$age days", m(amount)))
+        }
+        for (c in rows("SELECT id, name, balanceCents FROM customers WHERE businessId=? AND balanceCents>0 ORDER BY name", biz)) {
+            var remaining = c[2].toLong()
+            for (inv in rows("SELECT invoiceNumber, issueDate, balanceDueCents FROM invoices WHERE businessId=? AND customerId=? AND balanceDueCents>0 ORDER BY issueDate DESC", biz, c[0])) {
+                val take = minOf(remaining, inv[2].toLong())
+                put(c[1], inv[0], inv[1].toLong(), take); remaining -= take
+            }
+            for (sale in rows("SELECT saleNumber, createdAt, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0 ORDER BY createdAt DESC", biz, c[0])) {
+                if (remaining <= 0L) break
+                val take = minOf(remaining, sale[2].toLong())
+                put(c[1], sale[0], sale[1].toLong(), take); remaining -= take
+            }
+            put(c[1], "Earlier balance", null, remaining)
+        }
+        return ReportTable(
+            "Unpaid bills, by age", listOf("Customer", "Bill", "Date", "Age", "Unpaid"), out,
+            listOf("Total", "", "", "", m(buckets.sum())),
+            "Up to 30 days ${m(buckets[0])}. 31 to 60 days ${m(buckets[1])}. 61 to 90 days ${m(buckets[2])}. Over 90 days or earlier ${m(buckets[3])}. Payments are counted against the oldest bill first."
+        )
+    }
+
+    /**
+     * Proves the books agree with the records. Each row compares two independent figures.
+     * Anything marked DIFFERS is a mistake in the entries, and the row says where to look.
+     */
+    fun booksCheck(biz: String): ReportTable {
+        val out = ArrayList<List<String>>()
+        fun add(name: String, a: Long, b: Long, tolerance: Long = 0L) {
+            out.add(listOf(name, m(a), m(b), if (Math.abs(a - b) <= tolerance) "OK" else "DIFFERS"))
+        }
+        val lines = one("SELECT COALESCE(SUM(l.debitCents),0), COALESCE(SUM(l.creditCents),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId WHERE e.businessId=?", biz)
+        add("Total debits equal total credits", lines[0].toLong(), lines[1].toLong())
+        val unbalanced = one(
+            "SELECT COUNT(*) FROM journal_entries e WHERE e.businessId=? AND ((SELECT COALESCE(SUM(debitCents),0) FROM journal_lines l WHERE l.entryId=e.id) <> " +
+                "(SELECT COALESCE(SUM(creditCents),0) FROM journal_lines l WHERE l.entryId=e.id))", biz
+        )[0].toLong()
+        out.add(listOf("Entries that do not balance", unbalanced.toString(), "0", if (unbalanced == 0L) "OK" else "DIFFERS"))
+        val drift = rows(
+            "SELECT a.code, a.name, a.balanceCents, COALESCE(SUM(CASE WHEN a.category IN ('ASSET','EXPENSE') THEN l.debitCents-l.creditCents ELSE l.creditCents-l.debitCents END),0) " +
+                "FROM accounts a LEFT JOIN journal_lines l ON l.accountId=a.id" +
+                "WHERE a.businessId=? GROUP BY a.id HAVING a.balanceCents <> COALESCE(SUM(CASE WHEN a.category IN ('ASSET','EXPENSE') THEN l.debitCents-l.creditCents ELSE l.creditCents-l.debitCents END),0)", biz
+        )
+        out.add(listOf("Accounts whose balance differs from their entries", drift.size.toString(), "0", if (drift.isEmpty()) "OK" else "DIFFERS"))
+        val invValue = one("SELECT COALESCE(SUM(stockQty*costPriceCents/1000),0) FROM items WHERE businessId=? AND isActive=1", biz)[0].toLong()
+        val invBook = one("SELECT COALESCE(balanceCents,0) FROM accounts WHERE businessId=? AND code='1300'", biz).firstOrNull()?.toLong() ?: 0L
+        // Items are priced at an average cost, so allow a little rounding for each item.
+        val itemCount = one("SELECT COUNT(*) FROM items WHERE businessId=?", biz)[0].toLong()
+        add("Stock in the books (1300) equals stock on the shelf at cost", invBook, invValue, itemCount * 50)
+        val customers = one("SELECT COALESCE(SUM(balanceCents),0) FROM customers WHERE businessId=?", biz)[0].toLong()
+        val ar = one("SELECT COALESCE(balanceCents,0) FROM accounts WHERE businessId=? AND code='1200'", biz).firstOrNull()?.toLong() ?: 0L
+        // Invoices made without choosing a customer sit in the books only, so count them with the customers.
+        val walkIn = one("SELECT COALESCE(SUM(balanceDueCents),0) FROM invoices WHERE businessId=? AND customerId IS NULL", biz)[0].toLong()
+        add("Money owed by customers: books equal customer balances and open invoices", ar, customers + walkIn)
+        val suppliers = one("SELECT COALESCE(SUM(balanceCents),0) FROM suppliers WHERE businessId=?", biz)[0].toLong()
+        val ap = one("SELECT COALESCE(balanceCents,0) FROM accounts WHERE businessId=? AND code='2010'", biz).firstOrNull()?.toLong() ?: 0L
+        add("Money owed to suppliers: books equal supplier balances", ap, suppliers)
+        val badStock = one(
+            "SELECT COUNT(*) FROM items i WHERE i.businessId=? AND i.stockQty <> COALESCE((SELECT SUM(quantityDelta) FROM stock_movements m WHERE m.itemId=i.id),0)", biz
+        )[0].toLong()
+        out.add(listOf("Items whose stock differs from their stock history", badStock.toString(), "0", if (badStock == 0L) "OK" else "DIFFERS"))
+        val negMoney = rows("SELECT name, balanceCents FROM accounts WHERE businessId=? AND code>='1010' AND code<'1100' AND balanceCents<0", biz)
+        out.add(listOf("Cash, M-Pesa or bank below zero", negMoney.size.toString(), "0", if (negMoney.isEmpty()) "OK" else "CHECK"))
+        val negStock = one("SELECT COUNT(*) FROM items WHERE businessId=? AND isActive=1 AND stockQty<0", biz)[0].toLong()
+        out.add(listOf("Items with stock below zero", negStock.toString(), "0", if (negStock == 0L) "OK" else "CHECK"))
+        val problems = out.count { it[3] != "OK" }
+        return ReportTable(
+            "Books check", listOf("Check", "Books", "Records", "Result"), out,
+            listOf(if (problems == 0) "Everything agrees" else "$problems to look at", "", "", ""),
+            "DIFFERS means a number in the books does not match the records. CHECK means it is possible but unusual, for example money below zero usually means an entry is missing."
+        )
     }
 
     private fun profit(biz: String, from: Long, to: Long): ReportTable {

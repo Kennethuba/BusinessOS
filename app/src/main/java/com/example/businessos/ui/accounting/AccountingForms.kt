@@ -45,6 +45,7 @@ fun payChoicesFor(accounts: List<AccountEntity>): List<Pair<String, String>> =
 private fun methodFor(code: String) = when (code) {
     "1020" -> PaymentMethod.MPESA
     "1030" -> PaymentMethod.BANK
+    "2010" -> PaymentMethod.CREDIT
     else -> PaymentMethod.CASH
 }
 
@@ -61,8 +62,11 @@ fun AddExpenseForm(
     prefill: FormPrefill,
     onCreateType: (String, (AccountEntity) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (categoryCode: String, title: String, amount: Money, method: PaymentMethod, note: String, paidFromCode: String) -> Unit
+    suppliers: List<com.example.businessos.data.local.entity.SupplierEntity> = emptyList(),
+    onConfirm: (categoryCode: String, title: String, amount: Money, method: PaymentMethod, note: String, paidFromCode: String, supplierId: String?, newSupplier: String?) -> Unit
 ) {
+    var supplierId by remember { mutableStateOf<String?>(null) }
+    var newSupplier by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf(prefill.amount) }
@@ -99,17 +103,32 @@ fun AddExpenseForm(
 
                 Text(tr("Paid from:", "Ulilipa kutoka:"), fontSize = 14.sp, color = TextSecondary)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    payChoicesFor(accounts).forEach { (code, label) ->
+                    (payChoicesFor(accounts) + ("2010" to tr("Pay later (bill)", "Lipa baadaye (deni)"))).forEach { (code, label) ->
                         FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
                     }
+                }
+                if (payCode == "2010") {
+                    if (suppliers.isNotEmpty()) {
+                        com.example.businessos.ui.pos.PickField(
+                            label = tr("Who you owe", "Unayemdai"),
+                            options = suppliers.map { it.id to it.name }, selected = supplierId,
+                            onSelect = { supplierId = it; newSupplier = "" }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
+                        singleLine = true, label = { Text(tr("Or type a new name", "Au andika jina jipya")) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(tr("It counts as an expense now. You pay it later from Accounts, Suppliers.", "Inahesabiwa kama gharama sasa. Utalipa baadaye kutoka Accounts, Suppliers."), color = TextMuted, fontSize = 12.sp)
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && money > Money.ZERO && category != null,
-                onClick = { onConfirm(category!!, title, money, methodFor(payCode), note, payCode) },
+                enabled = title.isNotBlank() && money > Money.ZERO && category != null &&
+                    (payCode != "2010" || supplierId != null || newSupplier.isNotBlank()),
+                onClick = { onConfirm(category!!, title, money, methodFor(payCode), note, payCode, supplierId, newSupplier.ifBlank { null }) },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
             ) { Text(tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
         },
