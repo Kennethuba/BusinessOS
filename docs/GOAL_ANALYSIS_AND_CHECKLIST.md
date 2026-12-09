@@ -152,10 +152,10 @@ Updating
 ## 7. Growth checklist (what to build, in order)
 
 Stage 1: safe to trade (next)
-- [x] Garage: parts on invoice plus cost posting, customer link (done, build 44). Delivery warning: not done.
-- [x] Suppliers ledger and supplier payment (done, build 44). Still balance-only per supplier, not per bill.
-- [x] Layaway postings (done, build 44). Sale is recognised when paid in full.
-- [x] Restore runs off the main thread and restarts cleanly after a rollback (done, build 44). Automatic backup before update: not done.
+- [x] Garage: parts on invoice plus cost posting, customer link (done, build 45). Delivery warning: not done.
+- [x] Suppliers ledger and supplier payment (done, build 45). Still balance-only per supplier, not per bill.
+- [x] Layaway postings (done, build 45). Sale is recognised when paid in full.
+- [x] Restore runs off the main thread and restarts cleanly after a rollback (done, build 45). Automatic backup before update: not done.
 - [~] Forms close only on success: Buy stock and layaway done; item and accounting forms still to do.
 
 Stage 2: daily comfort
@@ -166,7 +166,7 @@ Stage 2: daily comfort
 
 Stage 3: grow to many staff and branches
 - [ ] Mechanic role and per-mechanic report, job profit report.
-- [x] Full reports screen with any period, 16 reports and a summary (build 44). Needs checking with real data.
+- [x] Full reports screen with any period, 16 reports and a summary (build 45). Needs checking with real data.
 - [ ] Second language resource files.
 
 Stage 4: release
