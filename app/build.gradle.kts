@@ -8,6 +8,13 @@ plugins {
 android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Show why a test failed right in the build log.
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStandardStreams = false
+            }
+        }
     }
     namespace = "com.example.businessos"
     compileSdk = 35
