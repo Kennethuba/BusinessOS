@@ -115,6 +115,7 @@ enum class DepreciationMethod {
 
 enum class JournalSourceType {
     SALE,
+    SALE_COST,
     INVOICE,
     PURCHASE_BILL,
     CUSTOMER_PAYMENT,

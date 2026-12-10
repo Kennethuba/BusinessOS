@@ -756,6 +756,52 @@ class BusinessOsRepository(
         UUID.randomUUID().toString(), bizId, code, name, category, sub, isSystemAccount = true
     ).also { accountDao.insertAccount(it) }
 
+    private var repairingSaleCosts = false
+
+    /** Books the cost of goods for a sale (put = true) or takes it back for a voided one. */
+    private suspend fun postSaleCost(
+        bizId: String, description: String, cost: Money, put: Boolean, saleId: String, date: Long, side: BusinessSide
+    ) {
+        if (cost <= Money.ZERO) return
+        val cogs = accountDao.getAccountByCode("5010", bizId) ?: return
+        val inventory = accountDao.getAccountByCode("1300", bizId) ?: return
+        postJournalEntry(
+            businessId = bizId, date = date, description = description,
+            sourceType = if (put) JournalSourceType.SALE_COST else JournalSourceType.VOID_REVERSAL, sourceId = saleId, side = side,
+            lines = if (put) listOf(
+                JournalLineItem(cogs.id, cogs.code, cogs.name, debit = cost),
+                JournalLineItem(inventory.id, inventory.code, inventory.name, credit = cost)
+            ) else listOf(
+                JournalLineItem(inventory.id, inventory.code, inventory.name, debit = cost),
+                JournalLineItem(cogs.id, cogs.code, cogs.name, credit = cost)
+            )
+        )
+    }
+
+    /** Sales recorded before cost of goods was booked get their cost booked once, dated as the sale. */
+    private suspend fun repairSaleCosts(bizId: String) {
+        if (repairingSaleCosts) return
+        repairingSaleCosts = true
+        try {
+            val due = ArrayList<Array<String>>()
+            database.openHelper.readableDatabase.query(
+                "SELECT s.id, s.saleNumber, s.createdAt, s.side, SUM(si.quantity * CASE WHEN si.costPriceCents > 0 THEN si.costPriceCents ELSE COALESCE(i.costPriceCents,0) END / 1000) AS c " +
+                    "FROM sales s JOIN sale_items si ON si.saleId = s.id LEFT JOIN items i ON i.id = si.itemId " +
+                    "WHERE s.businessId = ? AND s.isVoided = 0 AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.sourceId = s.id AND e.sourceType = 'SALE_COST') " +
+                    "GROUP BY s.id HAVING c > 0", arrayOf(bizId)
+            ).use { c -> while (c.moveToNext()) due.add(Array(5) { c.getString(it) ?: "" }) }
+            if (due.isEmpty()) return
+            database.withTransaction {
+                for (r in due) {
+                    val side = runCatching { BusinessSide.valueOf(r[3]) }.getOrDefault(BusinessSide.SHOP)
+                    postSaleCost(bizId, "Cost of goods: sale ${r[1]}", Money(r[4].toLong()), put = true, saleId = r[0], date = r[2].toLong(), side = side)
+                }
+            }
+        } finally {
+            repairingSaleCosts = false
+        }
+    }
+
     /** Cost of spare parts moving between stock and a job: out of stock into cost of goods, or back. */
     private suspend fun postPartsCost(bizId: String, description: String, cost: Money, put: Boolean, sourceId: String) {
         if (cost <= Money.ZERO) return
@@ -920,7 +966,11 @@ class BusinessOsRepository(
             )
             saleDao.insertSale(sale)
 
-            val childItems = items.map { l ->
+            // Every line carries the cost it was bought at; a line sent with no cost is costed from the stock record.
+            val costed = items.map { l ->
+                if (l.costPrice > Money.ZERO) l else l.copy(costPrice = Money(itemDao.getItemById(l.itemId, bizId)?.costPriceCents ?: 0L))
+            }
+            val childItems = costed.map { l ->
                 SaleItemEntity(
                     id = UUID.randomUUID().toString(),
                     saleId = saleId,
@@ -962,6 +1012,10 @@ class BusinessOsRepository(
             if (paymentMethod == PaymentMethod.CREDIT && customerId != null) {
                 customerDao.updateBalanceCents(customerId, bizId, total.cents)
             }
+
+            // What the goods cost leaves stock and becomes cost of goods sold, so profit is real profit.
+            val saleCost = costed.fold(Money.ZERO) { acc, l -> acc + l.costPrice.timesQty(l.qty) }
+            postSaleCost(bizId, "Cost of goods: sale $saleNum", saleCost, put = true, saleId = saleId, date = sale.createdAt, side = side)
 
             // Financial Posting
             val cashAccCode = when (paymentMethod) {
@@ -1034,6 +1088,12 @@ class BusinessOsRepository(
                         sizeLabel = item.sizeLabel
                     )
                 )
+            }
+
+            // Put the cost back into stock, but only if this sale's cost was ever booked.
+            if (journalEntryDao.getBySource(bizId, JournalSourceType.SALE_COST, saleId).isNotEmpty()) {
+                val back = saleItems.fold(Money.ZERO) { acc, i -> acc + Money(i.costPriceCents).timesQty(i.quantity) }
+                postSaleCost(bizId, "VOID cost of goods: sale ${sale.saleNumber}", back, put = false, saleId = saleId, date = System.currentTimeMillis(), side = sale.side)
             }
 
             // Restore customer balance if credit sale
@@ -2172,6 +2232,7 @@ class BusinessOsRepository(
         val missing = defs.filter { it.code !in have }
         if (missing.isNotEmpty()) accountDao.insertAccounts(missing)
         repairExpensePostings(businessId)
+        repairSaleCosts(businessId)
         // Older books call 6020 "Electricity & Water"; it now covers all utilities.
         existing.firstOrNull { it.code == "6020" && it.name.startsWith("Electricity & Water") }?.let {
             accountDao.updateAccount(it.copy(name = defs.first { d -> d.code == "6020" }.name, updatedAt = System.currentTimeMillis()))
