@@ -41,7 +41,8 @@ import com.example.businessos.data.local.entity.*
         BomLineEntity::class,
         ProductionEntity::class,
         ProductionLineEntity::class,
-        ProductionCostEntity::class
+        ProductionCostEntity::class,
+        com.example.businessos.data.local.entity.CustomerNoteEntity::class
     ],
     version = AppDatabase.SCHEMA_VERSION,
     exportSchema = true
@@ -73,10 +74,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun layawayDao(): LayawayDao
     abstract fun itemSizeDao(): ItemSizeDao
     abstract fun productionDao(): ProductionDao
+    abstract fun crmDao(): com.example.businessos.data.local.dao.CrmDao
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
@@ -114,6 +116,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: customer relations: contact and social details, notes and follow-ups. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (col in listOf("whatsapp", "email", "facebook", "instagram", "tiktok", "town", "tags", "birthday")) {
+                    db.execSQL("ALTER TABLE `customers` ADD COLUMN `$col` TEXT NOT NULL DEFAULT ''")
+                }
+                db.execSQL("CREATE TABLE IF NOT EXISTS `customer_notes` (`id` TEXT NOT NULL, `businessId` TEXT NOT NULL, `customerId` TEXT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `dueAt` INTEGER, `doneAt` INTEGER, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_notes_businessId` ON `customer_notes` (`businessId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_notes_customerId` ON `customer_notes` (`customerId`)")
+            }
+        }
+
         /** v3 -> v4: recipes (bill of materials) and productions (making stock). */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -145,7 +159,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance

@@ -523,4 +523,26 @@ class LedgerInvariantTest {
         // The shelf count of the plug is 4, costed at the stock cost even though none was typed.
         assertEquals(4_000L, scalar("SELECT stockQty FROM items WHERE id='${part.id}'"))
     }
+
+    @Test
+    fun customerRelationsKeepDetailsFollowUpsAndHistory() = runBlocking {
+        val jane = repo.createCustomer("Jane Wanjiku", "0712345678").getOrThrow()
+        repo.createCustomer("Peter", "0722000111").getOrThrow()
+        assertTrue(repo.saveCustomerProfile(jane.id, "Jane Wanjiku", "0722000111", "", "", "", "", "", "", "", "", "").isFailure) // phone taken
+        assertTrue(repo.saveCustomerProfile(jane.id, "Jane Wanjiku", "0712345678", "", "", "", "", "", "", "", "13-45", "").isFailure) // bad birthday
+        repo.saveCustomerProfile(jane.id, "Jane Wanjiku", "0712345678", "0733000222", "j@x.com", "jane.w", "@janeshoes", "", "Kariakor", "school, wholesale", "03-27", "Buys in bulk").getOrThrow()
+        repo.addCustomerNote(jane.id, "FOLLOW_UP", "Call about school order", System.currentTimeMillis() - 1000).getOrThrow()
+        assertTrue(repo.addCustomerNote(jane.id, "NOTE", "  ").isFailure)
+        val shoe = repo.createItem("Shoe", Money(150_000), Money(120_000), initialStock = 10_000L, costPrice = Money(90_000)).getOrThrow()
+        repo.recordSale(jane.id, jane.name, listOf(SaleLineItem(shoe.id, shoe.name, 2_000L, Money(150_000), Money(90_000))), paymentMethod = PaymentMethod.CASH).getOrThrow()
+        val row = repo.crmEngine().overview().first { it.id == jane.id }
+        assertEquals(300_000L, row.spentCents)
+        assertEquals(1, row.visits)
+        assertEquals(1, row.dueFollowUps)
+        assertEquals("03-27", row.birthday)
+        assertEquals(1, repo.crmEngine().history(jane.id).size)
+        val saved = repo.observeCustomers().first().first { it.id == jane.id }
+        assertEquals("+254733000222", saved.whatsapp)
+        assertEquals("@janeshoes", saved.instagram)
+    }
 }

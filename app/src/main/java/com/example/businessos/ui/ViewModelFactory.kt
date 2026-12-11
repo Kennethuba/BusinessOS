@@ -7,6 +7,7 @@ import com.example.businessos.data.repository.BusinessOsRepository
 import com.example.businessos.ui.accounting.AccountingViewModel
 import com.example.businessos.ui.audit.AuditLogViewModel
 import com.example.businessos.ui.auth.AuthViewModel
+import com.example.businessos.ui.crm.CrmViewModel
 import com.example.businessos.ui.deni.DeniViewModel
 import com.example.businessos.ui.garage.GarageViewModel
 import com.example.businessos.ui.home.HomeViewModel
@@ -35,6 +36,9 @@ class ViewModelFactory(
             }
             modelClass.isAssignableFrom(PosViewModel::class.java) -> {
                 PosViewModel(authRepository, businessRepository) as T
+            }
+            modelClass.isAssignableFrom(CrmViewModel::class.java) -> {
+                CrmViewModel(authRepository, businessRepository) as T
             }
             modelClass.isAssignableFrom(DeniViewModel::class.java) -> {
                 DeniViewModel(authRepository, businessRepository) as T

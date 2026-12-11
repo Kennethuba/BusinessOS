@@ -1159,6 +1159,64 @@ class BusinessOsRepository(
 
     // ── Customer & Deni Operations ───────────────────────────────────────────
 
+    // ── Customer relations (CRM) ──
+
+    fun crmEngine() = com.example.businessos.ui.crm.CrmEngine(database) { getActiveBusinessId() }
+
+    fun observeCustomerNotes(customerId: String): Flow<List<CustomerNoteEntity>> = activeBusinessFlow().flatMapLatest { bizId ->
+        if (bizId == null) flowOf(emptyList()) else database.crmDao().observeNotes(customerId, bizId)
+    }
+
+    suspend fun saveCustomerProfile(
+        customerId: String, name: String, phone: String, whatsapp: String, email: String,
+        facebook: String, instagram: String, tiktok: String, town: String, tags: String, birthday: String, notes: String
+    ): Result<Unit> = runCatching {
+        checkPermission(Permission.CREATE_CUSTOMER)
+        val bizId = getActiveBusinessId()
+        val current = customerDao.getCustomerById(customerId, bizId) ?: throw IllegalArgumentException("Customer not found")
+        if (name.isBlank()) throw IllegalArgumentException("Enter the customer's name")
+        val normalized = if (phone.isBlank()) "" else com.example.businessos.util.KenyanPhone.normalize(phone)
+            ?: throw IllegalArgumentException("Enter a valid phone number, for example 0712345678")
+        if (normalized.isNotEmpty()) {
+            customerDao.getByPhone(bizId, normalized)?.takeIf { it.id != customerId }?.let {
+                throw IllegalArgumentException("${it.name} already uses this phone number")
+            }
+        }
+        val wa = if (whatsapp.isBlank()) "" else com.example.businessos.util.KenyanPhone.normalize(whatsapp)
+            ?: throw IllegalArgumentException("Enter a valid WhatsApp number, or leave it empty to use the phone number")
+        val bday = birthday.trim()
+        if (bday.isNotEmpty() && !Regex("^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$").matches(bday)) {
+            throw IllegalArgumentException("Write the birthday as month-day, for example 03-27")
+        }
+        customerDao.updateCustomer(
+            current.copy(
+                name = name.trim(), phone = normalized, whatsapp = wa, email = email.trim(), facebook = facebook.trim(),
+                instagram = instagram.trim(), tiktok = tiktok.trim(), town = town.trim(), tags = tags.trim(),
+                birthday = bday, notes = notes.trim(), updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun addCustomerNote(customerId: String, kind: String, text: String, dueAt: Long? = null): Result<Unit> = runCatching {
+        checkPermission(Permission.CREATE_CUSTOMER)
+        val bizId = getActiveBusinessId()
+        if (text.isBlank()) throw IllegalArgumentException("Write the note first")
+        if (customerDao.getCustomerById(customerId, bizId) == null) throw IllegalArgumentException("Customer not found")
+        database.crmDao().insertNote(
+            CustomerNoteEntity(UUID.randomUUID().toString(), bizId, customerId, kind, text.trim(), dueAt)
+        )
+    }
+
+    suspend fun setFollowUpDone(noteId: String, done: Boolean): Result<Unit> = runCatching {
+        checkPermission(Permission.CREATE_CUSTOMER)
+        database.crmDao().setDone(noteId, getActiveBusinessId(), if (done) System.currentTimeMillis() else null)
+    }
+
+    suspend fun deleteCustomerNote(noteId: String): Result<Unit> = runCatching {
+        checkPermission(Permission.CREATE_CUSTOMER)
+        database.crmDao().deleteNote(noteId, getActiveBusinessId())
+    }
+
     suspend fun createCustomer(
         name: String,
         phone: String,

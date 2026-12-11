@@ -160,6 +160,7 @@ fun AppShell(
     onNavigateToPos: () -> Unit,
     onNavigateToJobOrders: () -> Unit,
     onNavigateToDeni: () -> Unit,
+    onNavigateToCrm: () -> Unit = {},
     onNavigateToAccounting: () -> Unit,
     onNavigateToStockAudit: () -> Unit,
     onNavigateToLayaway: () -> Unit,
@@ -409,6 +410,9 @@ fun AppShell(
         }
         if (can(Permission.CREATE_CUSTOMER) || can(Permission.TAKE_PAYMENT)) {
             add(Entry(AppLanguageManager.tr("Customers and payments", "Wateja na malipo"), AppLanguageManager.tr("Add a customer, record a payment", "Ongeza mteja, rekodi malipo"), Icons.Default.People, onNavigateToDeni))
+        }
+        if (can(Permission.CREATE_CUSTOMER)) {
+            add(Entry(AppLanguageManager.tr("Customer relations (CRM)", "Uhusiano na wateja (CRM)"), AppLanguageManager.tr("History, follow-ups, WhatsApp and social links", "Historia, kufuatilia, WhatsApp na mitandao"), Icons.Default.People, onNavigateToCrm))
         }
         if (can(Permission.STOCK_TAKE_ADJUST) || can(Permission.EDIT_STOCK)) {
             add(Entry(if (isGarage) AppLanguageManager.tr("Spare parts", "Vipuri") else AppLanguageManager.tr("Stock", "Akiba"), AppLanguageManager.tr("Add items, buy stock, count", "Ongeza bidhaa, nunua akiba, hesabu"), Icons.Default.Inventory2, onNavigateToStockAudit))

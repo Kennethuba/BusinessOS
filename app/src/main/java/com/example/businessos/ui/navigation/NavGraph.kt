@@ -143,6 +143,7 @@ fun NavGraph(
                 onNavigateToPos = { navController.navigate(Screen.Pos.route) },
                 onNavigateToJobOrders = { navController.navigate(Screen.GarageJobs.route) },
                 onNavigateToDeni = { navController.navigate(Screen.DeniLedger.route) },
+                onNavigateToCrm = { navController.navigate(Screen.Crm.route) },
                 onNavigateToAccounting = { navController.navigate(Screen.Accounting.route) },
                 onNavigateToStockAudit = { navController.navigate(Screen.Stock.route) },
                 onNavigateToLayaway = { navController.navigate(Screen.Layaway.route) },
@@ -174,6 +175,12 @@ fun NavGraph(
                 onNavigateBack = { navController.popBackStack() },
                 onSwitchWorkspace = { navController.navigate(Screen.WorkspaceSwitcher.route) }
             )
+        }
+
+        // Module: Customers (CRM)
+        composable(Screen.Crm.route) {
+            val crmViewModel: com.example.businessos.ui.crm.CrmViewModel = viewModel(factory = viewModelFactory)
+            com.example.businessos.ui.crm.CrmScreen(viewModel = crmViewModel, onNavigateBack = { navController.popBackStack() })
         }
 
         // Module: Deni Ledger (Customer Credit)

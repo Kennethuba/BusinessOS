@@ -11,6 +11,7 @@ sealed class Screen(val route: String) {
     // Kariakor Stall
     object Pos : Screen("pos")
     object DeniLedger : Screen("deni_ledger")
+    object Crm : Screen("crm")
 
     // Auto Garage
     object GarageJobs : Screen("garage_jobs")

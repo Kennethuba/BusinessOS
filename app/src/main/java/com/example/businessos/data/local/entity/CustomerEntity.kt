@@ -32,7 +32,17 @@ data class CustomerEntity(
     val notes: String = "",
     val lastReminderSent: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // Customer relationship details. WhatsApp is only needed when it differs from the phone number.
+    val whatsapp: String = "",
+    val email: String = "",
+    val facebook: String = "",
+    val instagram: String = "",
+    val tiktok: String = "",
+    val town: String = "",
+    val tags: String = "",
+    /** Month and day, written MM-dd, so the shop can greet on birthdays. */
+    val birthday: String = ""
 ) {
     val balance: Double get() = balanceCents / 100.0
     val balanceMoney: Money get() = Money(balanceCents)
