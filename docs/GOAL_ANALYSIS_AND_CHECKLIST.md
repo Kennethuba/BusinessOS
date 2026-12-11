@@ -174,3 +174,16 @@ Stage 4: release
 - [ ] UI tests on real phones (small and large screens).
 - [ ] Assistant: separate server so owners do not paste a key.
 - [ ] eTIMS and fingerprint (out of version 1).
+
+## 8. Update, December 2026
+
+Done and tested:
+- [x] Sales now book the cost of goods and take it back on a void. Before this, profit was overstated and stock in the books drifted. Older sales are repaired automatically.
+- [x] Stock counts post to Stock Loss and Gain. Spare parts post their cost when used on a job.
+- [x] Expenses can be unpaid bills (pay later) owed to a supplier.
+- [x] Books check report: proves debits equal credits, balances match entries, stock, customers and suppliers match the books.
+- [x] Unpaid bills by age (bill-wise customer credit) and Purchases reports.
+- [x] Automatic safety copy of the data before an app update.
+- [x] Customer relations (CRM): customer list with spending and last purchase, segments (owing, best, not back in 60 days, not bought yet, follow-up due, birthdays), notes and follow-ups, message templates, one-tap WhatsApp, SMS, email, Facebook Messenger, Instagram and TikTok links.
+
+Still open: delivery warning, per-bill supplier ledger, bank choice on sale, stock categories, client orders for leather, Mechanic role, crash report sharing.
