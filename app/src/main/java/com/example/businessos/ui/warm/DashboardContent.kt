@@ -113,13 +113,19 @@ fun DashboardContent(
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
                     }
                     Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        stages.forEach { st ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(66.dp)) {
-                                Icon(st.icon, contentDescription = null, tint = st.tint, modifier = Modifier.size(26.dp))
-                                Text(st.label, fontSize = 12.sp, color = TextSecondary, maxLines = 2, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                Spacer(Modifier.height(4.dp))
-                                Text("${st.count}", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextPrimary)
+                    // Stages in a grid, three across, so nothing scrolls sideways.
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        stages.chunked(3).forEach { rowStages ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowStages.forEach { st ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                        Icon(st.icon, contentDescription = null, tint = st.tint, modifier = Modifier.size(26.dp))
+                                        Text(st.label, fontSize = 12.sp, color = TextSecondary, maxLines = 2, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("${st.count}", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextPrimary)
+                                    }
+                                }
+                                repeat(3 - rowStages.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }

@@ -306,12 +306,7 @@ fun ProductionForm(viewModel: PosViewModel, startItemId: String?, onClose: () ->
                     Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text(tr("Add cost", "Ongeza gharama"))
                 }
                 if (extra > 0) {
-                    Text(tr("Paid from", "Imelipwa kutoka"), color = TextSecondary)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        payChoicesFor(accounts).forEach { (code, label) ->
-                            FilterChip(selected = paidFrom == code, onClick = { paidFrom = code }, label = { Text(label) })
-                        }
-                    }
+                    com.example.businessos.ui.components.Choice(tr("Paid from", "Imelipwa kutoka"), payChoicesFor(accounts), paidFrom, { paidFrom = it })
                 }
 
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) }, modifier = Modifier.fillMaxWidth())

@@ -93,12 +93,10 @@ fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean,
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Period", "Kipindi"), color = TextSecondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PERIODS.forEach { (id, label) ->
-                        FilterChip(selected = period == id, onClick = { period = id }, label = { Text(tr(label.first, label.second)) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(
+                    tr("Period", "Kipindi"),
+                    PERIODS.map { (id, label) -> id to tr(label.first, label.second) }, period, { period = it }
+                )
                 if (period == "custom") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(fromText, { fromText = it }, singleLine = true, label = { Text(tr("From (2026-12-01)", "Kuanzia (2026-12-01)")) }, modifier = Modifier.weight(1f))
@@ -122,18 +120,15 @@ fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean,
                     }
                 }
 
-                Text(tr("Open a report", "Fungua ripoti"), color = TextSecondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    kinds.forEach { k ->
-                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(
+                    tr("Report", "Ripoti"),
+                    kinds.map { it.name to it.label }, kind.name, { n -> kind = kinds.first { it.name == n } }
+                )
                 if (kind == ReportKind.TREND) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr("Group by", "Panga kwa"), color = TextSecondary)
-                        FilterChip(selected = !byMonth, onClick = { byMonth = false }, label = { Text(tr("Day", "Siku")) })
-                        FilterChip(selected = byMonth, onClick = { byMonth = true }, label = { Text(tr("Month", "Mwezi")) })
-                    }
+                    com.example.businessos.ui.components.Choice(
+                        tr("Group by", "Panga kwa"),
+                        listOf("day" to tr("Day", "Siku"), "month" to tr("Month", "Mwezi")), if (byMonth) "month" else "day", { byMonth = it == "month" }
+                    )
                 }
 
                 table?.let { t -> TableView(t) }

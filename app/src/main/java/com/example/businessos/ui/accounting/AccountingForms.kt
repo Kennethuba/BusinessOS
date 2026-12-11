@@ -101,12 +101,10 @@ fun AddExpenseForm(
                     }) { Text(tr("Add this type", "Ongeza aina hii")) }
                 }
 
-                Text(tr("Paid from:", "Ulilipa kutoka:"), fontSize = 14.sp, color = TextSecondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (payChoicesFor(accounts) + ("2010" to tr("Pay later (bill)", "Lipa baadaye (deni)"))).forEach { (code, label) ->
-                        FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(
+                    tr("Paid from", "Ulilipa kutoka"),
+                    payChoicesFor(accounts) + ("2010" to tr("Pay later (bill)", "Lipa baadaye (deni)")), payCode, { payCode = it }
+                )
                 if (payCode == "2010") {
                     if (suppliers.isNotEmpty()) {
                         com.example.businessos.ui.pos.PickField(
@@ -166,12 +164,7 @@ fun ReceiveMoneyForm(
                     FilterChip(selected = source == s, onClick = { source = s }, label = { Text(label) })
                     if (source == s) Text(help, fontSize = 12.sp, color = TextMuted)
                 }
-                Text(tr("It went into:", "Imeingia kwenye:"), fontSize = 14.sp, color = TextSecondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    payChoicesFor(accounts).forEach { (code, label) ->
-                        FilterChip(selected = toCode == code, onClick = { toCode = code }, label = { Text(label) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(tr("It went into", "Imeingia kwenye"), payChoicesFor(accounts), toCode, { toCode = it })
                 OutlinedTextField(value = who, onValueChange = { who = it }, singleLine = true, label = { Text(tr("From whom (optional)", "Kutoka kwa nani (si lazima)")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) }, modifier = Modifier.fillMaxWidth())
             }
@@ -457,12 +450,7 @@ fun PaySupplierForm(
                 )
                 Text(tr("You owe ${Money(supplier.balanceCents).formatted}", "Unamdai ${Money(supplier.balanceCents).formatted}"), color = TextMuted)
                 TextButton(onClick = { amount = Money(supplier.balanceCents).toFormattedDouble() }) { Text(tr("Pay all", "Lipa yote")) }
-                Text(tr("Paid from", "Imelipwa kutoka"), color = TextSecondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    payChoicesFor(accounts).forEach { (code, label) ->
-                        FilterChip(selected = from == code, onClick = { from = code }, label = { Text(label) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(tr("Paid from", "Imelipwa kutoka"), payChoicesFor(accounts), from, { from = it })
             }
         },
         confirmButton = {

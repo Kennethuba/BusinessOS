@@ -298,15 +298,10 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                     val avg = (item.costPriceCents * item.stockQty + c.cents * q + (item.stockQty + q) / 2) / (item.stockQty + q)
                     Text(tr("New average cost: ${Money(avg).formatted} per ${item.unit}", "Gharama mpya ya wastani: ${Money(avg).formatted} kwa ${item.unit}"), color = TextMuted)
                 }
-                Text(tr("How did you pay?", "Ulilipa vipi?"), color = TextSecondary)
-                androidx.compose.foundation.layout.Row(
-                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    (com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni"))).forEach { (code, label) ->
-                        FilterChip(selected = payCode == code, onClick = { payCode = code }, label = { Text(label) })
-                    }
-                }
+                com.example.businessos.ui.components.Choice(
+                    tr("How did you pay?", "Ulilipa vipi?"),
+                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }
+                )
                 if (payCode == "CREDIT") {
                     if (suppliers.isNotEmpty()) {
                         PickField(

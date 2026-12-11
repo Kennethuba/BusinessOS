@@ -83,24 +83,16 @@ fun LockScreen(
             )
 
             if (candidates.size > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    candidates.forEach { person ->
-                        FilterChip(
-                            selected = selectedUserId == person.userId,
-                            onClick = {
-                                selectedUserId = person.userId
-                                pin = ""
-                                viewModel.clearError()
-                            },
-                            label = { Text(person.name, fontSize = 16.sp) }
-                        )
+                com.example.businessos.ui.components.Choice(
+                    label = AppLanguageManager.tr("Who is this?", "Ni nani?"),
+                    options = candidates.map { it.userId to it.name },
+                    selected = selectedUserId,
+                    onSelect = { id ->
+                        selectedUserId = id
+                        pin = ""
+                        viewModel.clearError()
                     }
-                }
+                )
                 Spacer(Modifier.height(16.dp))
             } else {
                 Text(session?.name.orEmpty(), fontSize = 18.sp, color = TextSecondary, modifier = Modifier.padding(bottom = 12.dp))

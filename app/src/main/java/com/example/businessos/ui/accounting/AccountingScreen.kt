@@ -1106,14 +1106,8 @@ private fun AccountTransferDialog(
                 Text(AppLanguageManager.tr("Choose accounts:", "Chagua akaunti:"), fontSize = 14.sp, color = TextSecondary)
                 val moneyAccounts = accounts.filter { it.category == AccountCategory.ASSET && it.code.toIntOrNull() in 1010..1099 }
                     .sortedBy { it.code }
-                Text(AppLanguageManager.tr("From:", "Kutoka:"), fontSize = 13.sp, color = TextMuted)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    moneyAccounts.forEach { a -> FilterChip(selected = fromCode == a.code, onClick = { fromCode = a.code }, label = { Text(displayAccountName(a.name)) }) }
-                }
-                Text(AppLanguageManager.tr("To:", "Kwenda:"), fontSize = 13.sp, color = TextMuted)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    moneyAccounts.forEach { a -> FilterChip(selected = toCode == a.code, onClick = { toCode = a.code }, label = { Text(displayAccountName(a.name)) }) }
-                }
+                com.example.businessos.ui.components.Choice(AppLanguageManager.tr("From", "Kutoka"), moneyAccounts.map { it.code to displayAccountName(it.name) }, fromCode, { fromCode = it })
+                com.example.businessos.ui.components.Choice(AppLanguageManager.tr("To", "Kwenda"), moneyAccounts.map { it.code to displayAccountName(it.name) }, toCode, { toCode = it })
                 OutlinedTextField(
                     value = amountStr,
                     onValueChange = { amountStr = it },

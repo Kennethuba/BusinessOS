@@ -145,40 +145,17 @@ fun JobCardListScreen(
                 onSwitchWorkspace = onSwitchWorkspace
             )
 
-            // Stage Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selectedStage == null,
-                    onClick = { viewModel.setStageFilter(null) },
-                    label = { Text("${AppLanguageManager.tr("All", "Zote")} (${allJobs.size})") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AmberAccent,
-                        selectedLabelColor = TextOnAccent,
-                        containerColor = DarkSurfaceElevated,
-                        labelColor = TextSecondary
-                    )
+            // Stage filter: one dropdown, no sideways scrolling.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                com.example.businessos.ui.pos.PickField(
+                    label = AppLanguageManager.tr("Show", "Onyesha"),
+                    options = listOf("ALL" to "${AppLanguageManager.tr("All", "Zote")} (${allJobs.size})") +
+                        JobStage.entries.map { stage ->
+                            stage.name to "${com.example.businessos.ui.warm.stageLabel(stage, isGarage)} (${allJobs.count { it.stage == stage }})"
+                        },
+                    selected = selectedStage?.name ?: "ALL",
+                    onSelect = { key -> viewModel.setStageFilter(JobStage.entries.firstOrNull { it.name == key }) }
                 )
-
-                JobStage.entries.forEach { stage ->
-                    val count = allJobs.count { it.stage == stage }
-                    FilterChip(
-                        selected = selectedStage == stage,
-                        onClick = { viewModel.setStageFilter(stage) },
-                        label = { Text("${com.example.businessos.ui.warm.stageLabel(stage, isGarage)} ($count)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AmberAccent,
-                            selectedLabelColor = TextOnAccent,
-                            containerColor = DarkSurfaceElevated,
-                            labelColor = TextSecondary
-                        )
-                    )
-                }
             }
 
             // Quick History Search Banner (auto garage only)
