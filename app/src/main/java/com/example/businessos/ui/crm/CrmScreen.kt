@@ -92,12 +92,10 @@ fun CrmScreen(viewModel: CrmViewModel, onNavigateBack: () -> Unit) {
     val template = TEMPLATES.firstOrNull { it.id == templateId }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Customers (CRM)", "Wateja (CRM)"), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextPrimary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { adding = true }) { Text(tr("Add customer", "Ongeza mteja")) }
-                Button(onClick = onNavigateBack) { Text(tr("Back", "Rudi")) }
-            }
+        Text(tr("Customers (CRM)", "Wateja (CRM)"), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = TextPrimary)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { adding = true }, modifier = Modifier.weight(1f)) { Text(tr("Add customer", "Ongeza mteja"), maxLines = 1) }
+            Button(onClick = onNavigateBack, modifier = Modifier.weight(1f)) { Text(tr("Back", "Rudi"), maxLines = 1) }
         }
         Text(
             tr("${rows.size} customers. ${rows.count { it.balanceCents > 0 }} owe ${Money(rows.sumOf { maxOf(it.balanceCents, 0L) }).formatted}.",
