@@ -474,7 +474,7 @@ fun EntryDetailForm(detail: EntryDetail, canCancel: Boolean, onCancel: () -> Uni
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(detail.description, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
                 Text(sdf.format(Date(detail.date)), color = TextSecondary)
-                Text(tr("Type: ${prettyEnum(detail.type.name)}", "Aina: ${prettyEnum(detail.type.name)}"), color = TextSecondary)
+                Text(tr("Type: ${entryTypeName(detail.type.name)}", "Aina: ${entryTypeName(detail.type.name)}"), color = TextSecondary)
                 Text(
                     if (detail.createdBy.isNotBlank()) tr("Entered by: ${detail.createdBy}", "Imeingizwa na: ${detail.createdBy}")
                     else tr("Entered by: not recorded", "Imeingizwa na: haijarekodiwa"),
@@ -543,3 +543,5 @@ fun SupplierStatementForm(
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Funga")) } }
     )
 }
+
+private fun entryTypeName(raw: String): String = raw.lowercase().replace("_", " ").replaceFirstChar { it.uppercase() }
