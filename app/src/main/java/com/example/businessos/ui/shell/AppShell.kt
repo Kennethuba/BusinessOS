@@ -161,6 +161,7 @@ fun AppShell(
     onNavigateToJobOrders: () -> Unit,
     onNavigateToDeni: () -> Unit,
     onNavigateToCrm: () -> Unit = {},
+    onNavigateToPurchase: () -> Unit = {},
     onNavigateToAccounting: () -> Unit,
     onNavigateToStockAudit: () -> Unit,
     onNavigateToLayaway: () -> Unit,
@@ -415,6 +416,9 @@ fun AppShell(
     val dataEntries = buildList {
         if (shopOn && can(Permission.MAKE_SALE)) {
             add(Entry(AppLanguageManager.tr("New sale", "Mauzo mapya"), AppLanguageManager.tr("Sell items", "Uza bidhaa"), Icons.Default.AddShoppingCart, onNavigateToPos))
+        }
+        if (can(Permission.EDIT_STOCK)) {
+            add(Entry(AppLanguageManager.tr("New purchase", "Ununuzi mpya"), AppLanguageManager.tr("Buy stock from a supplier", "Nunua akiba kwa msambazaji"), Icons.Default.Inventory2, onNavigateToPurchase))
         }
         if (jobsOn && can(Permission.INTAKE_JOB)) {
             add(Entry(newOrderLabel, if (isGarage) AppLanguageManager.tr("Repair a customer's vehicle", "Tengeneza gari la mteja") else AppLanguageManager.tr("For a customer, or to make stock", "Ya mteja, au ya kutengeneza akiba"), Icons.Default.Build, onNavigateToJobOrders))
@@ -890,7 +894,7 @@ private fun EntryGrid(entries: List<Entry>) {
         return
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 160.dp),
+        columns = com.example.businessos.ui.components.fitCells(),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1013,7 +1017,7 @@ private fun MoreContent(
 
         if (gridView) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 160.dp),
+                columns = com.example.businessos.ui.components.fitCells(),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -113,9 +113,37 @@ class AccountingViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountingUiState())
 
+    private val _period = MutableStateFlow("month")
+    val period: StateFlow<String> = _period.asStateFlow()
+
+    fun setPeriod(p: String) {
+        _period.value = p
+        refreshReports()
+    }
+
+    private val _entryDetail = MutableStateFlow<EntryDetail?>(null)
+    val entryDetail: StateFlow<EntryDetail?> = _entryDetail.asStateFlow()
+
+    fun openEntry(id: String) {
+        viewModelScope.launch { repository.getEntryDetail(id).onSuccess { _entryDetail.value = it } }
+    }
+
+    fun closeEntry() { _entryDetail.value = null }
+
+    private val _statement = MutableStateFlow<List<SupplierStatementRow>>(emptyList())
+    val statement: StateFlow<List<SupplierStatementRow>> = _statement.asStateFlow()
+
+    fun loadStatement(supplierId: String) {
+        _statement.value = emptyList()
+        viewModelScope.launch { repository.getSupplierStatement(supplierId).onSuccess { _statement.value = it } }
+    }
+
     fun refreshReports() {
         viewModelScope.launch {
-            repository.generateProfitAndLoss().onSuccess { _pnlReport.value = it }
+            repository.generateProfitAndLoss(
+                com.example.businessos.util.Periods.start(_period.value),
+                com.example.businessos.util.Periods.end(_period.value)
+            ).onSuccess { _pnlReport.value = it }
             repository.generateBalanceSheet().onSuccess { _balanceSheetReport.value = it }
             repository.generateTrialBalance().onSuccess { _trialBalanceReport.value = it }
             repository.generateAccountsReceivableAgeing().onSuccess { _arAgeingReport.value = it }
@@ -209,10 +237,10 @@ class AccountingViewModel(
     private val _activity = MutableStateFlow<List<AccountActivityRow>>(emptyList())
     val activity: StateFlow<List<AccountActivityRow>> = _activity.asStateFlow()
 
-    fun loadActivity(accountId: String) {
+    fun loadActivity(accountId: String, from: Long = 0L, to: Long = Long.MAX_VALUE) {
         _activity.value = emptyList()
         viewModelScope.launch {
-            repository.getAccountActivity(accountId).onSuccess { _activity.value = it }
+            repository.getAccountActivity(accountId, from, to).onSuccess { _activity.value = it }
         }
     }
 

@@ -492,6 +492,7 @@ class BusinessOsRepository(
                 }
                 val pay = accountDao.getAccountByCode(payCode, bizId)
                     ?: throw IllegalStateException("Payment account missing")
+                var supplierTag: String? = null
                 if (payCode == "2010") {
                     // Buying on credit: the money is owed to a named supplier, so it can be paid off later.
                     val sid = when {
@@ -506,6 +507,7 @@ class BusinessOsRepository(
                     val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
                         ?: throw IllegalArgumentException("Supplier not found")
                     supplierDao.adjustPayable(sup.id, bizId, total.cents)
+                    supplierTag = "supplier:${sup.id}"
                 }
                 postJournalEntry(
                     businessId = bizId,
@@ -516,7 +518,7 @@ class BusinessOsRepository(
                     side = BusinessSide.SHOP,
                     lines = listOf(
                         JournalLineItem(inventory.id, inventory.code, inventory.name, debit = total),
-                        JournalLineItem(pay.id, pay.code, pay.name, credit = total)
+                        JournalLineItem(pay.id, pay.code, pay.name, credit = total, narration = supplierTag)
                     )
                 )
             }
@@ -2151,20 +2153,27 @@ class BusinessOsRepository(
         )
     }
 
-    suspend fun generateProfitAndLoss(): Result<ProfitAndLossReport> = runCatching {
+    suspend fun generateProfitAndLoss(from: Long = 0L, to: Long = Long.MAX_VALUE): Result<ProfitAndLossReport> = runCatching {
         val bizId = getActiveBusinessId()
         val accounts = accountDao.getAccounts(bizId)
+        val ranged = from > 0L || to != Long.MAX_VALUE
+        val moved = if (ranged) accountMovement(bizId, from, to) else emptyMap()
+        // All time uses the balances; a period adds up only what moved inside it.
+        fun amt(a: AccountEntity): Long = if (!ranged) a.balanceCents else {
+            val (d, c) = moved[a.id] ?: (0L to 0L)
+            if (a.category == AccountCategory.INCOME) c - d else d - c
+        }
 
         val revenues = accounts.filter { it.category == AccountCategory.INCOME }
-            .map { AccountAmountItem(it.code, it.name, Money(it.balanceCents)) }
+            .map { AccountAmountItem(it.code, it.name, Money(amt(it))) }
         val totalRevenue = revenues.fold(Money.ZERO) { acc, i -> acc + i.amount }
 
         val cogs = accounts.filter { it.category == AccountCategory.EXPENSE && it.subCategory == AccountSubCategory.DIRECT_COST }
-            .map { AccountAmountItem(it.code, it.name, Money(it.balanceCents)) }
+            .map { AccountAmountItem(it.code, it.name, Money(amt(it))) }
         val totalCogs = cogs.fold(Money.ZERO) { acc, i -> acc + i.amount }
 
-        val opEx = accounts.filter { it.category == AccountCategory.EXPENSE && it.subCategory != AccountSubCategory.DIRECT_COST && it.balanceCents != 0L }
-            .map { AccountAmountItem(it.code, it.name, Money(it.balanceCents)) }
+        val opEx = accounts.filter { it.category == AccountCategory.EXPENSE && it.subCategory != AccountSubCategory.DIRECT_COST && amt(it) != 0L }
+            .map { AccountAmountItem(it.code, it.name, Money(amt(it))) }
         val totalOpEx = opEx.fold(Money.ZERO) { acc, i -> acc + i.amount }
 
         val gross = totalRevenue - totalCogs
@@ -2469,7 +2478,7 @@ class BusinessOsRepository(
     }
 
     /** Every movement in one account, newest first, with where the money came from or went to. */
-    suspend fun getAccountActivity(accountId: String): Result<List<AccountActivityRow>> = runCatching {
+    suspend fun getAccountActivity(accountId: String, from: Long = 0L, to: Long = Long.MAX_VALUE): Result<List<AccountActivityRow>> = runCatching {
         val bizId = getActiveBusinessId()
         val acct = accountDao.getAccountById(accountId, bizId) ?: throw IllegalArgumentException("Account not found")
         val debitNormal = acct.category == AccountCategory.ASSET || acct.category == AccountCategory.EXPENSE
@@ -2484,7 +2493,91 @@ class BusinessOsRepository(
                 .mapNotNull { accountDao.getAccountById(it.accountId, bizId)?.name }.distinct()
             rows.add(AccountActivityRow(e.id, e.date, e.entryNumber, e.description, e.sourceType, Money(effect), others, Money(running)))
         }
-        rows.reversed()
+        rows.filter { it.date >= from && it.date < to }.reversed()
+    }
+
+    private fun accountMovement(bizId: String, from: Long, to: Long): Map<String, Pair<Long, Long>> {
+        val out = HashMap<String, Pair<Long, Long>>()
+        database.openHelper.readableDatabase.query(
+            "SELECT l.accountId, SUM(l.debitCents), SUM(l.creditCents) FROM journal_lines l JOIN journal_entries e ON e.id = l.entryId " +
+                "WHERE e.businessId = ? AND e.date >= ? AND e.date < ? GROUP BY l.accountId",
+            arrayOf<Any?>(bizId, from, to)
+        ).use { c -> while (c.moveToNext()) out[c.getString(0)] = c.getLong(1) to c.getLong(2) }
+        return out
+    }
+
+    /** One entry in full: what it is, who entered it and which accounts moved. */
+    suspend fun getEntryDetail(entryId: String): Result<EntryDetail> = runCatching {
+        val bizId = getActiveBusinessId()
+        val e = journalEntryDao.getEntryById(entryId, bizId) ?: throw IllegalArgumentException("Entry not found")
+        val lines = journalLineDao.getByEntry(entryId).map { l ->
+            val a = accountDao.getAccountById(l.accountId, bizId)
+            EntryLineView(a?.name ?: "", Money(l.debitCents), Money(l.creditCents), if (l.notes.startsWith("supplier:")) "" else l.notes)
+        }
+        val who = if (e.createdByUserId.isBlank()) "" else (userDao.getUserById(e.createdByUserId)?.name ?: "")
+        EntryDetail(e.id, e.entryNumber, e.date, e.description, e.sourceType, who, e.isReversed, lines)
+    }
+
+    /** Bills and payments with one supplier, newest first. */
+    suspend fun getSupplierStatement(supplierId: String): Result<List<SupplierStatementRow>> = runCatching {
+        val bizId = getActiveBusinessId()
+        val rows = ArrayList<SupplierStatementRow>()
+        database.openHelper.readableDatabase.query(
+            "SELECT e.id, e.date, e.entryNumber, e.description, e.sourceType, e.totalDebitCents FROM journal_entries e " +
+                "WHERE e.businessId = ? AND ((e.sourceType = 'SUPPLIER_PAYMENT' AND e.sourceId = ?) " +
+                "OR e.id IN (SELECT entryId FROM journal_lines WHERE notes = ?)) ORDER BY e.date DESC",
+            arrayOf<Any?>(bizId, supplierId, "supplier:$supplierId")
+        ).use { c ->
+            while (c.moveToNext()) {
+                val pay = c.getString(4) == "SUPPLIER_PAYMENT"
+                rows.add(SupplierStatementRow(c.getString(0), c.getLong(1), c.getString(2), c.getString(3), if (pay) -c.getLong(5) else c.getLong(5)))
+            }
+        }
+        rows
+    }
+
+    /** Several items bought together. Extra costs such as transport are spread over the items by value. */
+    suspend fun receiveStockBatch(
+        lines: List<PurchaseLine>,
+        paymentMethod: PaymentMethod,
+        paidFromCode: String?,
+        supplierId: String?,
+        newSupplierName: String?,
+        extraCost: Money,
+        note: String
+    ): Result<Unit> = runCatching {
+        checkPermission(Permission.EDIT_STOCK)
+        if (lines.isEmpty()) throw IllegalArgumentException("Add at least one item")
+        if (extraCost < Money.ZERO) throw IllegalArgumentException("The extra cost cannot be negative")
+        val bizId = getActiveBusinessId()
+        database.withTransaction {
+            var sid = supplierId
+            val credit = paidFromCode == "2010" || (paidFromCode == null && paymentMethod == PaymentMethod.CREDIT)
+            if (credit && sid == null) {
+                if (newSupplierName.isNullOrBlank()) throw IllegalArgumentException("Choose the supplier you owe, or type a new supplier name")
+                val sup = SupplierEntity(id = UUID.randomUUID().toString(), businessId = bizId, name = newSupplierName.trim())
+                supplierDao.insertSupplier(sup)
+                sid = sup.id
+            }
+            val totalCents = lines.sumOf { it.unitCost.timesQty(it.quantity).cents }
+            var allocated = 0L
+            lines.forEachIndexed { i, l ->
+                val lineCents = l.unitCost.timesQty(l.quantity).cents
+                val share = when {
+                    extraCost.cents <= 0L -> 0L
+                    totalCents <= 0L -> if (i == lines.lastIndex) extraCost.cents - allocated else 0L
+                    i == lines.lastIndex -> extraCost.cents - allocated
+                    else -> extraCost.cents * lineCents / totalCents
+                }
+                allocated += share
+                val perUnit = if (l.quantity > 0L) ((lineCents + share) * 1000L + l.quantity / 2) / l.quantity else 0L
+                receiveStock(
+                    l.itemId, l.quantity, Money(perUnit), paymentMethod,
+                    note = note, sizeLabel = l.sizeLabel,
+                    paidFromCode = paidFromCode, supplierId = if (credit) sid else null
+                ).getOrThrow()
+            }
+        }
     }
 
     suspend fun seedDemoData(type: BusinessType? = null) {

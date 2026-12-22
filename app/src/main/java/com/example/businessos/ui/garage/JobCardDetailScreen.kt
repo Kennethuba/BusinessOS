@@ -558,31 +558,14 @@ fun AddPartDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Scrollable Chips for fast 1-tap repair selection
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                ) {
-                    items(repairPresets) { (presetTitle, presetPrice) ->
-                        Surface(
-                            color = DarkSurfaceElevated,
-                            border = BorderStroke(1.dp, if (partName == presetTitle) AmberAccent else DarkBorder),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.clickable {
-                                partName = presetTitle
-                                partCost = presetPrice.toInt().toString()
-                            }
-                        ) {
-                            Text(
-                                text = "$presetTitle (KSh ${presetPrice.toInt()})",
-                                fontSize = 12.sp,
-                                color = if (partName == presetTitle) AmberAccent else TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
+                com.example.businessos.ui.pos.PickField(
+                    label = AppLanguageManager.tr("Quick pick", "Chagua haraka"),
+                    options = repairPresets.map { it.first to "${it.first} (KSh ${it.second.toInt()})" },
+                    selected = partName.takeIf { n -> repairPresets.any { it.first == n } },
+                    onSelect = { t -> repairPresets.firstOrNull { it.first == t }?.let { partName = it.first; partCost = it.second.toInt().toString() } }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
 
                 OutlinedTextField(
                     value = partName,

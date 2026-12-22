@@ -1,5 +1,6 @@
 package com.example.businessos.ui.accounting
 
+import com.example.businessos.ui.pos.PickField
 import com.example.businessos.ui.util.displayAccountName
 import com.example.businessos.ui.util.prettyEnum
 import com.example.businessos.ui.util.AppLanguageManager
@@ -71,6 +72,12 @@ fun AccountingScreen(
     var receiveForm by remember { mutableStateOf<FormPrefill?>(null) }
     var detailAccount by remember { mutableStateOf<AccountEntity?>(null) }
     val activity by viewModel.activity.collectAsState()
+    val period by viewModel.period.collectAsState()
+    val entryDetail by viewModel.entryDetail.collectAsState()
+    val statement by viewModel.statement.collectAsState()
+    var statementSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    var detailPeriodLabel by remember { mutableStateOf<String?>(null) }
+    var cancelEntryId by remember { mutableStateOf<String?>(null) }
     var showCreateInvoiceDialog by remember { mutableStateOf(false) }
     var showAddSupplierDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
@@ -200,6 +207,7 @@ fun AccountingScreen(
                 0 -> CashbookTab(
                     uiState = uiState,
                     accounts = accounts,
+                    onOpenAccount = { detailPeriodLabel = null; detailAccount = it; viewModel.loadActivity(it.id) },
                     onDeleteExpense = { viewModel.deleteExpense(it) }
                 )
                 1 -> InvoicesTab(
@@ -208,13 +216,15 @@ fun AccountingScreen(
                 )
                 2 -> SuppliersTab(
                     suppliers = suppliers,
-                    onPay = { payingSupplier = it }
+                    onPay = { payingSupplier = it },
+                    onOpen = { statementSupplier = it; viewModel.loadStatement(it.id) }
                 )
                 3 -> GeneralLedgerTab(
                     accounts = accounts,
                     journalEntries = journalEntries,
-                    onOpenAccount = { detailAccount = it; viewModel.loadActivity(it.id) },
-                    onTakeBack = { viewModel.reverseMoneyIn(it) }
+                    onOpenAccount = { detailPeriodLabel = null; detailAccount = it; viewModel.loadActivity(it.id) },
+                    onOpenEntry = { viewModel.openEntry(it) },
+                    onTakeBack = { cancelEntryId = it }
                 )
                 4 -> ReportsTab(
                     pnl = pnlReport,
@@ -223,6 +233,15 @@ fun AccountingScreen(
                     arAgeing = arAgeingReport,
                     apAgeing = apAgeingReport,
                     onRefresh = { viewModel.refreshReports() },
+                    period = period,
+                    onPeriod = { viewModel.setPeriod(it) },
+                    onOpenAccountCode = { code ->
+                        accounts.firstOrNull { it.code == code }?.let { acc ->
+                            detailPeriodLabel = periodName(period)
+                            detailAccount = acc
+                            viewModel.loadActivity(acc.id, com.example.businessos.util.Periods.start(period), com.example.businessos.util.Periods.end(period))
+                        }
+                    },
                     onOpenFull = { showFullReports = true }
                 )
                 5 -> DailyCashUpTab(
@@ -292,7 +311,43 @@ fun AccountingScreen(
 
     detailAccount?.let { acc ->
         val fresh = accounts.firstOrNull { it.id == acc.id } ?: acc
-        AccountDetailForm(account = fresh, rows = activity, onDismiss = { detailAccount = null })
+        AccountDetailForm(
+            account = fresh, rows = activity, onDismiss = { detailAccount = null },
+            periodLabel = detailPeriodLabel, onOpenEntry = { viewModel.openEntry(it) }
+        )
+    }
+
+    entryDetail?.let { d ->
+        EntryDetailForm(
+            detail = d,
+            canCancel = d.type == JournalSourceType.MONEY_IN || d.type == JournalSourceType.CASH_ADJUSTMENT,
+            onCancel = { cancelEntryId = d.id },
+            onDismiss = { viewModel.closeEntry() }
+        )
+    }
+
+    statementSupplier?.let { sup ->
+        val fresh = suppliers.firstOrNull { it.id == sup.id } ?: sup
+        SupplierStatementForm(
+            supplier = fresh, rows = statement,
+            onOpenEntry = { viewModel.openEntry(it) },
+            onPay = { payingSupplier = fresh },
+            onDismiss = { statementSupplier = null }
+        )
+    }
+
+    cancelEntryId?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { cancelEntryId = null },
+            title = { Text(AppLanguageManager.tr("Cancel this entry?", "Futa muamala huu?"), fontWeight = FontWeight.Bold) },
+            text = { Text(AppLanguageManager.tr("Use this only if it was entered by mistake. The app records an opposite entry, so the books stay correct and the history is kept.", "Tumia hii kama ulikosea tu. Programu itarekodi muamala wa kinyume, hesabu zibaki sahihi na historia ibaki.")) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.reverseMoneyIn(id); cancelEntryId = null; viewModel.closeEntry() }) {
+                    Text(AppLanguageManager.tr("Yes, cancel it", "Ndiyo, futa"))
+                }
+            },
+            dismissButton = { TextButton(onClick = { cancelEntryId = null }) { Text(AppLanguageManager.tr("No, keep it", "Hapana, iache")) } }
+        )
     }
 
     if (showCreateInvoiceDialog) {
@@ -349,6 +404,7 @@ private fun expenseTypeName(category: String, accounts: List<AccountEntity>): St
 private fun CashbookTab(
     uiState: AccountingUiState,
     accounts: List<AccountEntity>,
+    onOpenAccount: (AccountEntity) -> Unit,
     onDeleteExpense: (String) -> Unit
 ) {
     LazyColumn(
@@ -364,6 +420,33 @@ private fun CashbookTab(
                 totalDeni = uiState.totalDeniOwed,
                 totalPayables = uiState.totalPayables
             )
+        }
+
+        item {
+            Text(
+                AppLanguageManager.tr("MONEY ACCOUNTS (tap to see every payment)", "AKAUNTI ZA PESA (bonyeza kuona malipo yote)"),
+                style = MaterialTheme.typography.labelSmall,
+                color = AmberAccent,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp
+            )
+        }
+        items(accounts.filter { it.category == AccountCategory.ASSET && it.code.length == 4 && it.code.toIntOrNull() in 1010..1099 }.sortedBy { it.code }.chunked(2)) { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { acc ->
+                    Card(
+                        modifier = Modifier.weight(1f).clickable { onOpenAccount(acc) },
+                        colors = CardDefaults.cardColors(containerColor = CardBackground),
+                        border = BorderStroke(1.dp, CardBorder)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(displayAccountName(acc.name), color = TextSecondary, fontSize = 13.sp, maxLines = 2)
+                            Text(Money(acc.balanceCents).formatted, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
 
         item {
@@ -628,7 +711,8 @@ private fun InvoicesTab(
 @Composable
 private fun SuppliersTab(
     suppliers: List<SupplierEntity>,
-    onPay: (SupplierEntity) -> Unit = {}
+    onPay: (SupplierEntity) -> Unit = {},
+    onOpen: (SupplierEntity) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -671,7 +755,7 @@ private fun SuppliersTab(
         } else {
             items(suppliers, key = { it.id }) { supplier ->
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpen(supplier) },
                     colors = CardDefaults.cardColors(containerColor = CardBackground),
                     border = BorderStroke(1.dp, CardBorder),
                     shape = RoundedCornerShape(12.dp)
@@ -715,6 +799,7 @@ private fun GeneralLedgerTab(
     accounts: List<AccountEntity>,
     journalEntries: List<JournalEntryEntity>,
     onOpenAccount: (AccountEntity) -> Unit,
+    onOpenEntry: (String) -> Unit,
     onTakeBack: (String) -> Unit
 ) {
     var viewSubTab by remember { mutableStateOf(0) }
@@ -745,7 +830,7 @@ private fun GeneralLedgerTab(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(journalEntries, key = { it.id }) { entry ->
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(entry.id) }, colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(entry.entryNumber, fontWeight = FontWeight.Bold, color = TealAccent, fontSize = 14.sp)
@@ -760,7 +845,7 @@ private fun GeneralLedgerTab(
                             if (entry.isReversed) {
                                 Text(AppLanguageManager.tr("Taken back", "Imerudishwa"), color = TextMuted, fontSize = 12.sp)
                             } else if (entry.sourceType == JournalSourceType.MONEY_IN || entry.sourceType == JournalSourceType.CASH_ADJUSTMENT) {
-                                TextButton(onClick = { onTakeBack(entry.id) }) { Text(AppLanguageManager.tr("Take back (mistake)", "Rudisha (kosa)")) }
+                                TextButton(onClick = { onTakeBack(entry.id) }) { Text(AppLanguageManager.tr("Cancel this entry (it was a mistake)", "Futa muamala huu (ulikuwa kosa)")) }
                             }
                         }
                     }
@@ -781,11 +866,14 @@ private fun ReportsTab(
     arAgeing: AccountsReceivableAgeingReport?,
     apAgeing: AccountsPayableAgeingReport?,
     onRefresh: () -> Unit,
+    period: String = "all",
+    onPeriod: (String) -> Unit = {},
+    onOpenAccountCode: (String) -> Unit = {},
     onOpenFull: () -> Unit = {}
 ) {
     var reportType by remember { mutableStateOf(0) }
     var advanced by remember { mutableStateOf(false) }
-    val reportTitles = if (advanced) listOf(com.example.businessos.ui.util.AppLanguageManager.tr("Profit and loss","Faida na hasara"), com.example.businessos.ui.util.AppLanguageManager.tr("Balance sheet","Mizania"), com.example.businessos.ui.util.AppLanguageManager.tr("Trial balance","Mizani ya majaribio"), com.example.businessos.ui.util.AppLanguageManager.tr("Who owes","Madeni"))
+    val reportTitles = if (advanced) listOf(com.example.businessos.ui.util.AppLanguageManager.tr("Profit and loss","Faida na hasara"), com.example.businessos.ui.util.AppLanguageManager.tr("Balance sheet","Mizania"), com.example.businessos.ui.util.AppLanguageManager.tr("Trial balance","Mizani ya majaribio"), com.example.businessos.ui.util.AppLanguageManager.tr("Owed and owing","Madeni"))
     else listOf(com.example.businessos.ui.util.AppLanguageManager.tr("Profit and loss","Faida na hasara"))
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -795,7 +883,7 @@ private fun ReportsTab(
                 onClick = { advanced = !advanced; reportType = 0 },
                 label = { Text(com.example.businessos.ui.util.AppLanguageManager.tr("Advanced","Zaidi")) }
             )
-            Button(onClick = onOpenFull) { Text(com.example.businessos.ui.util.AppLanguageManager.tr("Full reports", "Ripoti kamili")) }
+            Button(onClick = onOpenFull) { Text(com.example.businessos.ui.util.AppLanguageManager.tr("More reports: stock, who owes, bills", "Ripoti zaidi: akiba, madeni, bili")) }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Filled.Refresh, contentDescription = AppLanguageManager.tr("Refresh", "Onyesha upya"), tint = AmberAccent)
             }
@@ -811,10 +899,21 @@ private fun ReportsTab(
             }
         }
 
+        Spacer(Modifier.height(8.dp))
+        PickField(
+            label = com.example.businessos.ui.util.AppLanguageManager.tr("Period", "Kipindi"),
+            options = listOf("today", "yesterday", "week", "month", "year", "all").map { it to periodName(it) },
+            selected = period,
+            onSelect = onPeriod
+        )
+        if (reportType != 0) Text(
+            com.example.businessos.ui.util.AppLanguageManager.tr("This report is as at today. The period applies to Profit and loss.", "Ripoti hii ni ya leo. Kipindi kinahusu Faida na hasara."),
+            color = TextMuted, fontSize = 12.sp
+        )
         Spacer(Modifier.height(12.dp))
 
         when (reportType) {
-            0 -> ProfitAndLossView(pnl)
+            0 -> ProfitAndLossView(pnl, onOpenAccountCode)
             1 -> BalanceSheetView(balanceSheet)
             2 -> TrialBalanceView(trialBalance)
             3 -> AgeingAnalysisView(arAgeing, apAgeing)
@@ -823,7 +922,7 @@ private fun ReportsTab(
 }
 
 @Composable
-private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
+private fun ProfitAndLossView(pnl: ProfitAndLossReport?, onOpen: (String) -> Unit = {}) {
     if (pnl == null) {
         Text(AppLanguageManager.tr("Loading profit and loss...", "Inapakia faida na hasara..."), color = TextSecondary)
         return
@@ -833,9 +932,9 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(AppLanguageManager.tr("Income", "Mapato"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
+                    Text(AppLanguageManager.tr("Income (tap a line to see what is in it)", "Mapato (bonyeza mstari kuona yaliyomo)"), fontWeight = FontWeight.Bold, color = StatusGreen, fontSize = 14.sp)
                     pnl.revenueItems.forEach {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onOpen(it.accountCode) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
@@ -854,7 +953,7 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(AppLanguageManager.tr("Cost of goods sold", "Gharama za bidhaa zilizouzwa"), fontWeight = FontWeight.Bold, color = StatusRed, fontSize = 14.sp)
                     pnl.costOfSalesItems.forEach {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onOpen(it.accountCode) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
@@ -873,7 +972,7 @@ private fun ProfitAndLossView(pnl: ProfitAndLossReport?) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(AppLanguageManager.tr("Running costs", "Gharama za uendeshaji"), fontWeight = FontWeight.Bold, color = StatusRed, fontSize = 14.sp)
                     pnl.operatingExpenses.forEach {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(modifier = Modifier.fillMaxWidth().clickable { onOpen(it.accountCode) }.padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(displayAccountName(it.accountName), color = TextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             Text(it.amount.formatted, color = TextPrimary, fontSize = 14.sp)
                         }
@@ -1175,4 +1274,14 @@ private fun RecordInvoicePaymentDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(AppLanguageManager.tr("Cancel", "Ghairi")) } }
     )
+}
+
+
+private fun periodName(p: String): String = when (p) {
+    "today" -> AppLanguageManager.tr("Today", "Leo")
+    "yesterday" -> AppLanguageManager.tr("Yesterday", "Jana")
+    "week" -> AppLanguageManager.tr("This week", "Wiki hii")
+    "month" -> AppLanguageManager.tr("This month", "Mwezi huu")
+    "year" -> AppLanguageManager.tr("This year", "Mwaka huu")
+    else -> AppLanguageManager.tr("All time", "Wakati wote")
 }

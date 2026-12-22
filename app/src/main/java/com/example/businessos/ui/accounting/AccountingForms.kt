@@ -1,6 +1,7 @@
 package com.example.businessos.ui.accounting
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -182,7 +183,7 @@ fun ReceiveMoneyForm(
 
 /** Every payment in and out of one account, with where the money came from or went to. */
 @Composable
-fun AccountDetailForm(account: AccountEntity, rows: List<AccountActivityRow>, onDismiss: () -> Unit) {
+fun AccountDetailForm(account: AccountEntity, rows: List<AccountActivityRow>, onDismiss: () -> Unit, periodLabel: String? = null, onOpenEntry: (String) -> Unit = {}) {
     val sdf = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
     val lead: (Boolean) -> String = { up ->
         when (account.category) {
@@ -197,6 +198,7 @@ fun AccountDetailForm(account: AccountEntity, rows: List<AccountActivityRow>, on
         title = { Text(displayAccountName(account.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                periodLabel?.let { Text(tr("Showing: $it", "Inaonyesha: $it"), color = TextSecondary, fontSize = 13.sp) }
                 Text(tr("Balance now", "Salio sasa"), color = TextSecondary, fontSize = 12.sp)
                 Text(Money(account.balanceCents).formatted, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, color = TextPrimary)
                 if (rows.isEmpty()) {
@@ -204,7 +206,7 @@ fun AccountDetailForm(account: AccountEntity, rows: List<AccountActivityRow>, on
                 }
                 rows.take(300).forEach { r ->
                     val up = r.effect >= Money.ZERO
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = CardBackground), border = BorderStroke(1.dp, CardBorder), shape = RoundedCornerShape(12.dp)) {
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(r.entryId) }, colors = CardDefaults.cardColors(containerColor = CardBackground), border = BorderStroke(1.dp, CardBorder), shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(sdf.format(Date(r.date)), color = TextMuted, fontSize = 12.sp)
@@ -457,5 +459,87 @@ fun PaySupplierForm(
             Button(enabled = parsed > Money.ZERO, onClick = { onConfirm(parsed, from) }) { Text(tr("Pay", "Lipa"), fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } }
+    )
+}
+
+
+/** One entry in full: what it is, who entered it and which accounts moved. */
+@Composable
+fun EntryDetailForm(detail: EntryDetail, canCancel: Boolean, onCancel: () -> Unit, onDismiss: () -> Unit) {
+    val sdf = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    FullScreenForm(
+        onDismissRequest = onDismiss,
+        title = { Text(detail.number, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(detail.description, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
+                Text(sdf.format(Date(detail.date)), color = TextSecondary)
+                Text(tr("Type: ${prettyEnum(detail.type.name)}", "Aina: ${prettyEnum(detail.type.name)}"), color = TextSecondary)
+                Text(
+                    if (detail.createdBy.isNotBlank()) tr("Entered by: ${detail.createdBy}", "Imeingizwa na: ${detail.createdBy}")
+                    else tr("Entered by: not recorded", "Imeingizwa na: haijarekodiwa"),
+                    color = TextSecondary
+                )
+                if (detail.isReversed) Text(tr("This entry was taken back.", "Muamala huu ulirudishwa."), color = StatusRed)
+                Text(tr("Accounts that moved", "Akaunti zilizohusika"), fontWeight = FontWeight.Bold, color = TextSecondary)
+                detail.lines.forEach { l ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(displayAccountName(l.accountName), color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            if (l.debit > Money.ZERO) Text(tr("Money in / increase: ${l.debit.formatted}", "Imeongezeka: ${l.debit.formatted}"), color = StatusGreen)
+                            if (l.credit > Money.ZERO) Text(tr("Money out / decrease: ${l.credit.formatted}", "Imepungua: ${l.credit.formatted}"), color = StatusRed)
+                            if (l.note.isNotBlank()) Text(l.note, color = TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text(tr("Increase and decrease are the accounting terms: each entry moves the same amount both ways, which is why it always balances.", "Kila muamala unahamisha kiasi kilekile pande mbili, ndiyo maana unalingana."), color = TextMuted, fontSize = 12.sp)
+                if (canCancel && !detail.isReversed) {
+                    TextButton(onClick = onCancel) { Text(tr("Cancel this entry (it was a mistake)", "Futa muamala huu (ulikuwa kosa)")) }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Funga")) } }
+    )
+}
+
+/** Bills and payments with one supplier. */
+@Composable
+fun SupplierStatementForm(
+    supplier: com.example.businessos.data.local.entity.SupplierEntity,
+    rows: List<SupplierStatementRow>,
+    onOpenEntry: (String) -> Unit,
+    onPay: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sdf = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
+    FullScreenForm(
+        onDismissRequest = onDismiss,
+        title = { Text(supplier.name, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (supplier.phone.isNotBlank()) Text(supplier.phone, color = TextSecondary)
+                Text(tr("You owe", "Unadaiwa"), color = TextSecondary, fontSize = 12.sp)
+                Text(Money(supplier.balanceCents).formatted, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, color = if (supplier.balanceCents > 0L) StatusRed else TextPrimary)
+                if (supplier.balanceCents > 0L) Button(onClick = onPay, modifier = Modifier.fillMaxWidth()) { Text(tr("Pay this supplier", "Lipa msambazaji huyu")) }
+                if (rows.isEmpty()) Text(tr("No bills or payments recorded yet. Bills bought on credit before this update show only in the balance above.", "Hakuna bili au malipo bado. Bili za deni za kabla ya sasisho hili zinaonekana kwenye salio tu."), color = TextMuted)
+                rows.forEach { r ->
+                    val bill = r.amountCents >= 0L
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenEntry(r.entryId) }) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(sdf.format(Date(r.date)), color = TextMuted, fontSize = 12.sp)
+                                Text(r.number, color = TextMuted, fontSize = 12.sp)
+                            }
+                            Text(r.description, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                (if (bill) tr("Bill: ", "Bili: ") else tr("Paid: ", "Imelipwa: ")) + Money(kotlin.math.abs(r.amountCents)).formatted,
+                                color = if (bill) StatusRed else StatusGreen, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Funga")) } }
     )
 }

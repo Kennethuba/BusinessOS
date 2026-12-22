@@ -63,3 +63,11 @@ fun Choice(
         }
     }
 }
+
+
+/** A grid that always shows whole columns for this screen: two on a small phone, more on a bigger phone or tablet. */
+@androidx.compose.runtime.Composable
+fun fitCells(minCell: androidx.compose.ui.unit.Dp = 150.dp): androidx.compose.foundation.lazy.grid.GridCells {
+    val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    return androidx.compose.foundation.lazy.grid.GridCells.Fixed((w / minCell).toInt().coerceAtLeast(2))
+}

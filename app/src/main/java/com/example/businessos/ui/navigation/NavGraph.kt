@@ -146,6 +146,7 @@ fun NavGraph(
                 onNavigateToCrm = { navController.navigate(Screen.Crm.route) },
                 onNavigateToAccounting = { navController.navigate(Screen.Accounting.route) },
                 onNavigateToStockAudit = { navController.navigate(Screen.Stock.route) },
+                onNavigateToPurchase = { navController.navigate(Screen.Purchase.route) },
                 onNavigateToLayaway = { navController.navigate(Screen.Layaway.route) },
                 onNavigateToVehicleHistory = { navController.navigate(Screen.VehicleHistory.route) },
                 onNavigateToStaff = { navController.navigate(Screen.StaffManagement.route) },
@@ -274,6 +275,11 @@ fun NavGraph(
         composable(Screen.Receipts.route) {
             val vm: com.example.businessos.ui.receipts.ReceiptsViewModel = viewModel(factory = viewModelFactory)
             com.example.businessos.ui.receipts.ReceiptsScreen(viewModel = vm, onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Purchase.route) {
+            val posViewModel: PosViewModel = viewModel(factory = viewModelFactory)
+            com.example.businessos.ui.pos.PurchaseScreen(posViewModel) { navController.popBackStack() }
         }
 
         composable(Screen.Stock.route) {

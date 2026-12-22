@@ -31,6 +31,7 @@ sealed class Screen(val route: String) {
     object CompanyProfile : Screen("company_profile")
     object Receipts : Screen("receipts")
     object Stock : Screen("stock")
+    object Purchase : Screen("purchase")
     object StockAudit : Screen("stock_audit")
     object Layaway : Screen("layaway")
     object Security : Screen("security")

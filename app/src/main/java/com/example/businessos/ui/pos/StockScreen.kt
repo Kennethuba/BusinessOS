@@ -72,6 +72,7 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     val error by viewModel.errorMessage.collectAsState()
     val ok by viewModel.successMessage.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
+    var purchasing by remember { mutableStateOf(false) }
     var buying by remember { mutableStateOf<ItemEntity?>(null) }
     var historyOf by remember { mutableStateOf<ItemEntity?>(null) }
     var making by remember { mutableStateOf(false) }
@@ -115,6 +116,11 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item {
+                    com.example.businessos.ui.components.Button(onClick = { purchasing = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("New purchase (several items)", "Ununuzi mpya (bidhaa kadhaa)"))
+                    }
+                }
                 items(items, key = { it.id }) { item ->
                     Row(
                         Modifier.fillMaxWidth().clickable { buying = item }.padding(vertical = 10.dp),
@@ -139,13 +145,14 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     }
 
     if (showAdd) AddItemForm(viewModel) { showAdd = false }
+    if (purchasing) NewPurchaseForm(viewModel) { purchasing = false }
     if (making) ProductionForm(viewModel, null) { making = false }
     historyOf?.let { StockHistoryForm(it, viewModel) { historyOf = null } }
     buying?.let { BuyStockForm(it, sizesByItem[it.id].orEmpty(), viewModel) { buying = null } }
 }
 
 @Composable
-private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
+fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var retail by remember { mutableStateOf("") }
     var wholesale by remember { mutableStateOf("") }
@@ -154,6 +161,11 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var low by remember { mutableStateOf("3") }
     var category by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("pcs") }
+    val allUnits = listOf("pcs", "pair", "dozen", "bundle", "roll", "sheet", "box", "carton", "packet", "set", "sack", "jerrican", "drum", "kg", "gram", "litre", "ml", "metre", "ft", "sq ft")
+    var photo by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()
+    ) { b -> if (b != null) photo = b }
     var hasSizes by remember { mutableStateOf(false) }
     var paidFrom by remember { mutableStateOf<String?>(null) }
     var sizeRows by remember { mutableStateOf(listOf<SizeRow>()) }
@@ -172,8 +184,6 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
         )
         else -> emptyList()
     }
-    val units = if (kind == com.example.businessos.util.BusinessKind.STALL)
-        listOf("pcs", "pair", "sq ft", "ft", "roll", "kg", "litre") else listOf("pcs", "pair", "set", "litre", "kg", "metre")
     val r = money(retail); val w = money(wholesale); val c = money(cost)
     val q = if (qty.isBlank()) 0L else Qty.parse(qty)
     val sizesOk = !hasSizes || (sizeRows.isNotEmpty() && sizeRows.all {
@@ -191,12 +201,20 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(tr("Item name", "Jina la bidhaa")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(category, { category = it }, label = { Text(tr("Category (optional)", "Aina (si lazima)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (categories.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories) { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) }) }
-                }
-                Text(tr("Sold by", "Inauzwa kwa"), color = TextSecondary)
-                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(units) { u -> FilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(u) }) }
+                if (categories.isNotEmpty()) PickField(
+                    label = tr("Pick a category", "Chagua aina"),
+                    options = categories.map { it to it },
+                    selected = category.takeIf { it in categories },
+                    onSelect = { category = it }
+                )
+                PickField(
+                    label = tr("Sold by", "Inauzwa kwa"),
+                    options = (allUnits + unit).distinct().map { it to it },
+                    selected = unit,
+                    onSelect = { unit = it }
+                )
+                com.example.businessos.ui.components.Button(onClick = { camera.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (photo == null) tr("Take a photo (optional)", "Piga picha (si lazima)") else tr("Photo taken. Tap to retake", "Picha imepigwa. Gusa kupiga tena"))
                 }
                 if (kind == com.example.businessos.util.BusinessKind.STALL) {
                     FilterChip(
@@ -212,14 +230,16 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 NumberField(low, { low = it }, tr("Warn me when stock is at or below", "Nionye akiba ikiwa chini ya"))
                 if (needsSource) {
                     Text(tr("Where did the money for this stock come from? (worth ${stockWorth.formatted})", "Pesa za akiba hii zilitoka wapi? (thamani ${stockWorth.formatted})"), color = TextSecondary)
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf(
+                    com.example.businessos.ui.components.Choice(
+                        "",
+                        listOf(
                             "3010" to tr("It was already mine", "Ilikuwa yangu tayari"),
                             "1010" to tr("Paid cash", "Nililipa taslimu"),
                             "1020" to tr("Paid M-Pesa", "Nililipa M-Pesa"),
                             "1030" to tr("Paid bank", "Nililipa benki")
-                        )) { (code, label) -> FilterChip(selected = paidFrom == code, onClick = { paidFrom = code }, label = { Text(label) }) }
-                    }
+                        ),
+                        paidFrom, { paidFrom = it }
+                    )
                 }
             }
         },
@@ -232,7 +252,10 @@ private fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
                     stock = if (hasSizes) 0L else q!!, minStockLevel = Qty.parse(low) ?: 3000L, cost = c!!,
                     category = category.trim().ifBlank { null }, unit = unit,
                     sizes = if (hasSizes) sizeRows.map { SizeSpec(it.label, Qty.parse(it.qty) ?: 0L, if (it.price.isBlank()) null else money(it.price)?.cents) } else emptyList(),
-                    paidFromCode = paidFrom ?: "3010"
+                    paidFromCode = paidFrom ?: "3010",
+                    onItemCreated = { newItem ->
+                        photo?.let { com.example.businessos.ui.components.StockImageStorage.saveCustomImage(context, newItem.id, it) }
+                    }
                 )
                 onClose()
             }) { Text(tr("Save", "Hifadhi")) }
@@ -348,3 +371,125 @@ private fun NumberField(value: String, onChange: (String) -> Unit, label: String
         modifier = Modifier.fillMaxWidth()
     )
 }
+
+
+private data class PLine(val itemId: String? = null, val size: String = "", val qty: String = "", val cost: String = "")
+
+/** The page behind the "New purchase" tile on the home screen. */
+@Composable
+fun PurchaseScreen(viewModel: PosViewModel, onBack: () -> Unit) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
+    NewPurchaseForm(viewModel, onBack)
+}
+
+/** Buy several items from one supplier in one go. Transport and other extras are added to the cost of the goods. */
+@Composable
+fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
+    val items by viewModel.items.collectAsState()
+    val sizesByItem by viewModel.itemSizes.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val suppliers by viewModel.suppliers.collectAsState()
+    val error by viewModel.errorMessage.collectAsState()
+    val lines = remember { androidx.compose.runtime.mutableStateListOf(PLine()) }
+    var payCode by remember { mutableStateOf("1010") }
+    var supplierId by remember { mutableStateOf<String?>(null) }
+    var newSupplier by remember { mutableStateOf("") }
+    var extra by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { viewModel.clearMessages() }
+
+    fun parsed(l: PLine): PurchaseLineParsed? {
+        val item = items.firstOrNull { it.id == l.itemId } ?: return null
+        val q = Qty.parse(l.qty) ?: return null
+        val c = money(l.cost) ?: return null
+        if (q <= 0L) return null
+        return PurchaseLineParsed(item, q, c)
+    }
+    val extraMoney = money(extra)
+    val allOk = lines.isNotEmpty() && extraMoney != null && lines.all { l ->
+        parsed(l) != null && (sizesByItem[l.itemId].orEmpty().isEmpty() || l.size.isNotBlank())
+    } && (payCode != "CREDIT" || supplierId != null || newSupplier.isNotBlank())
+    val itemsTotal = lines.sumOf { l -> parsed(l)?.let { it.cost.timesQty(it.qty).cents } ?: 0L }
+    val total = itemsTotal + (extraMoney?.cents ?: 0L)
+
+    FullScreenForm(
+        onDismissRequest = onClose,
+        title = { Text(tr("New purchase", "Ununuzi mpya"), fontWeight = FontWeight.Bold) },
+        confirmButton = {
+            TextButton(enabled = allOk, onClick = {
+                val method = when (payCode) {
+                    "1010" -> PaymentMethod.CASH
+                    "1020" -> PaymentMethod.MPESA
+                    "CREDIT" -> PaymentMethod.CREDIT
+                    else -> PaymentMethod.BANK
+                }
+                viewModel.receivePurchase(
+                    lines.mapNotNull { l -> parsed(l)?.let { com.example.businessos.data.model.PurchaseLine(it.item.id, it.qty, it.cost, l.size.ifBlank { null }) } },
+                    method, payCode.takeIf { it != "CREDIT" }, supplierId, newSupplier.ifBlank { null },
+                    extraMoney ?: Money.ZERO, note
+                ) { onClose() }
+            }) { Text(tr("Save", "Hifadhi")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Cancel", "Ghairi")) } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                error?.let { Text(it, color = StatusRed) }
+                lines.forEachIndexed { i, l ->
+                    val sizes = sizesByItem[l.itemId].orEmpty()
+                    val item = items.firstOrNull { it.id == l.itemId }
+                    com.example.businessos.ui.components.Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PickField(
+                                label = tr("Item ${i + 1}", "Bidhaa ${i + 1}"),
+                                options = items.map { it.id to it.name },
+                                selected = l.itemId,
+                                onSelect = { id ->
+                                    val it = items.first { x -> x.id == id }
+                                    lines[i] = l.copy(itemId = id, size = "", cost = if (it.costPriceCents > 0L) Money(it.costPriceCents).toFormattedDouble() else l.cost)
+                                }
+                            )
+                            if (sizes.isNotEmpty()) {
+                                SizeField(
+                                    label = tr("Size (pick, or type a new size)", "Size (chagua, au andika mpya)"),
+                                    existing = sizes.map { it.label }, value = l.size,
+                                    onChange = { lines[i] = l.copy(size = it) }
+                                )
+                            }
+                            NumberField(l.qty, { lines[i] = l.copy(qty = it) }, tr("How many${item?.let { " (${it.unit})" } ?: ""}", "Kiasi${item?.let { " (${it.unit})" } ?: ""}"))
+                            NumberField(l.cost, { lines[i] = l.copy(cost = it) }, tr("Buying price each (KES)", "Bei ya kununua kila moja (KES)"))
+                            parsed(l)?.let { Text("${tr("Line total", "Jumla")}: ${it.cost.timesQty(it.qty).formatted}", color = TextMuted) }
+                            if (lines.size > 1) TextButton(onClick = { lines.removeAt(i) }) { Text(tr("Remove this item", "Ondoa bidhaa hii")) }
+                        }
+                    }
+                }
+                com.example.businessos.ui.components.Button(onClick = { lines.add(PLine()) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("Add another item", "Ongeza bidhaa nyingine"))
+                }
+                NumberField(extra, { extra = it }, tr("Transport or other extra cost (KES), optional", "Usafiri au gharama nyingine (KES), si lazima"))
+                if ((extraMoney?.cents ?: 0L) > 0L) {
+                    Text(tr("The extra cost is shared across the items, so each item's cost is the true cost to you.", "Gharama ya ziada inagawanywa kwa bidhaa, ili gharama ya kila moja iwe kamili."), color = TextMuted)
+                }
+                com.example.businessos.ui.components.Choice(
+                    tr("How did you pay?", "Ulilipa vipi?"),
+                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }
+                )
+                if (payCode == "CREDIT") {
+                    if (suppliers.isNotEmpty()) PickField(
+                        label = tr("Supplier you owe", "Msambazaji unayemdai"),
+                        options = suppliers.map { it.id to it.name }, selected = supplierId,
+                        onSelect = { supplierId = it; newSupplier = "" }
+                    )
+                    OutlinedTextField(
+                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text(tr("Or type a new supplier name", "Au andika jina la msambazaji mpya")) }
+                    )
+                }
+                OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) })
+                Text("${tr("Total to pay", "Jumla ya kulipa")}: ${Money(total).formatted}", fontWeight = FontWeight.Bold, color = TextPrimary)
+            }
+        }
+    )
+}
+
+private class PurchaseLineParsed(val item: ItemEntity, val qty: Long, val cost: Money)

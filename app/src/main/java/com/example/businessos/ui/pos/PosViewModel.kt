@@ -262,6 +262,18 @@ class PosViewModel(
         }
     }
 
+    fun receivePurchase(
+        lines: List<com.example.businessos.data.model.PurchaseLine>, method: PaymentMethod, paidFromCode: String?,
+        supplierId: String?, newSupplierName: String?, extra: Money, note: String, onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _errorMessage.value = null
+            repository.receiveStockBatch(lines, method, paidFromCode, supplierId, newSupplierName, extra, note)
+                .onSuccess { _successMessage.value = "Purchase saved"; onDone() }
+                .onFailure { _errorMessage.value = it.message }
+        }
+    }
+
     fun clearMessages() {
         _errorMessage.value = null
         _successMessage.value = null

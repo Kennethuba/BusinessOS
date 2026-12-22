@@ -241,34 +241,13 @@ private fun SummaryChip(label: String, value: String, bg: Color, modifier: Modif
 
 @Composable
 private fun ActionTypeFilterRow(selected: ActionType?, onSelect: (ActionType?) -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        item {
-            FilterChip(
-                selected = selected == null,
-                onClick = { onSelect(null) },
-                label = { Text(AppLanguageManager.tr("All", "Zote")) },
-                leadingIcon = if (selected == null) {
-                    { Icon(Icons.Filled.Check, null, Modifier.size(14.dp)) }
-                } else null
-            )
-        }
-        items(ActionType.entries) { type ->
-            FilterChip(
-                selected = selected == type,
-                onClick = { onSelect(if (selected == type) null else type) },
-                label = { Text(type.name.replace("_", " ")) },
-                leadingIcon = if (selected == type) {
-                    { Icon(Icons.Filled.Check, null, Modifier.size(14.dp)) }
-                } else null,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = actionTypeColor(type).copy(alpha = 0.22f),
-                    selectedLabelColor = actionTypeColor(type)
-                )
-            )
-        }
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        com.example.businessos.ui.pos.PickField(
+            label = AppLanguageManager.tr("Show", "Onyesha"),
+            options = listOf("ALL" to AppLanguageManager.tr("All", "Zote")) + ActionType.entries.map { it.name to it.name.replace("_", " ") },
+            selected = selected?.name ?: "ALL",
+            onSelect = { k -> onSelect(ActionType.entries.firstOrNull { it.name == k }) }
+        )
     }
 }
 
