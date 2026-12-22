@@ -161,7 +161,6 @@ private fun Tile(t: HomeTile, modifier: Modifier) {
     }
 }
 
-private fun Modifier: Modifier = this
 
 @Composable
 private fun RowItem(title: String, detail: String, icon: ImageVector, tint: Color, onClick: () -> Unit, big: Boolean = false) {
