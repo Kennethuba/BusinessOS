@@ -18,8 +18,7 @@ import com.example.businessos.ui.workspace.WorkspaceViewModel
 
 class ViewModelFactory(
     private val authRepository: AuthRepository,
-    private val businessRepository: BusinessOsRepository,
-    private val assistantProvider: (() -> ViewModel)? = null
+    private val businessRepository: BusinessOsRepository
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -60,9 +59,6 @@ class ViewModelFactory(
             }
             modelClass.isAssignableFrom(com.example.businessos.ui.receipts.ReceiptsViewModel::class.java) -> {
                 com.example.businessos.ui.receipts.ReceiptsViewModel(businessRepository) as T
-            }
-            assistantProvider != null && modelClass.isAssignableFrom(com.example.businessos.assistant.AssistantViewModel::class.java) -> {
-                assistantProvider.invoke() as T
             }
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

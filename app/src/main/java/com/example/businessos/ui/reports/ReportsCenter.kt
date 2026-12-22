@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.businessos.assistant.AssistantTools
+import com.example.businessos.util.Periods
 import com.example.businessos.ui.components.Button
 import com.example.businessos.ui.components.Card
 import com.example.businessos.ui.components.FullScreenForm
@@ -58,7 +58,7 @@ fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean,
         val f = runCatching { parser.parse(fromText.trim())?.time }.getOrNull()
         val t = runCatching { parser.parse(toText.trim())?.time }.getOrNull()
         if (f != null && t != null && t >= f) f to (t + 86_400_000L) else null
-    } else AssistantTools.periodStart(period) to AssistantTools.periodEnd(period)
+    } else Periods.start(period) to Periods.end(period)
     val periodLabel = PERIODS.first { it.first == period }.second.first.let {
         if (period == "custom") "$fromText to $toText" else it
     }

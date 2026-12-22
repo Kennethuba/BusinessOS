@@ -251,12 +251,23 @@ fun AppShell(
     val companyName = business?.name ?: session?.activeBusinessName ?: ""
     var showUpdate by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showUpdate) com.example.businessos.ui.components.UpdateForm(onClose = { showUpdate = false })
-    // Quietly look for a newer build once per launch and tell the owner where to find it.
+    // Once each time the app is opened, look for a newer build and offer it: update now or later.
+    var offer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.example.businessos.util.AppUpdater.Info?>(null) }
     LaunchedEffect(Unit) {
-        val latest = com.example.businessos.util.AppUpdater.latest()
-        if (latest != null && latest.versionCode > com.example.businessos.util.AppUpdater.installedVersion(context)) {
-            viewModel.notify(AppLanguageManager.tr("A new version is ready. Open More > App update.", "Toleo jipya liko tayari. Fungua Zaidi > Sasisho la programu."))
+        if (!updateOfferedThisLaunch) {
+            updateOfferedThisLaunch = true
+            val latest = com.example.businessos.util.AppUpdater.latest()
+            if (latest != null && latest.versionCode > com.example.businessos.util.AppUpdater.installedVersion(context)) offer = latest
         }
+    }
+    offer?.let { o ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { offer = null },
+            title = { Text(AppLanguageManager.tr("Update available", "Sasisho linapatikana"), fontWeight = FontWeight.Bold) },
+            text = { Text(AppLanguageManager.tr("A new version (build ${o.versionCode}) is ready. Your data stays on the phone.", "Toleo jipya (build ${o.versionCode}) liko tayari. Data yako inabaki kwenye simu.")) },
+            confirmButton = { com.example.businessos.ui.components.Button(onClick = { offer = null; showUpdate = true }) { Text(AppLanguageManager.tr("Update now", "Sasisha sasa")) } },
+            dismissButton = { TextButton(onClick = { offer = null }) { Text(AppLanguageManager.tr("Later", "Baadaye")) } }
+        )
     }
     var showColours by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showColours) {
@@ -1091,3 +1102,6 @@ private fun startOfToday(): Long = Calendar.getInstance().apply {
     set(Calendar.SECOND, 0)
     set(Calendar.MILLISECOND, 0)
 }.timeInMillis
+
+/** True once the update offer has been shown since the app process started. */
+private var updateOfferedThisLaunch = false

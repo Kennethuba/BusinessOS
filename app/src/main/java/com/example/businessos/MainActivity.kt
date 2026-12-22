@@ -61,21 +61,6 @@ class MainActivity : ComponentActivity() {
                             authRepository = app.authRepository,
                             appLock = app.appLock
                         )
-                        val route by navController.currentBackStackEntryAsState()
-                        val here = route?.destination?.route
-                        var assistantOpen by remember { mutableStateOf(false) }
-                        if (session != null && !locked && here in setOf("business_home", "accounting", "stock")) {
-                            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 96.dp)) {
-                                com.example.businessos.ui.components.Button(onClick = { assistantOpen = true }) {
-                                    androidx.compose.material3.Text("Ask")
-                                }
-                            }
-                        }
-                        if (assistantOpen && session != null && !locked) {
-                            val assistantVm: com.example.businessos.assistant.AssistantViewModel =
-                                viewModel(factory = app.viewModelFactory)
-                            com.example.businessos.assistant.AssistantScreen(assistantVm) { assistantOpen = false }
-                        }
                         if (session != null && locked) {
                             // Swallow touches and the back button so nothing underneath can be used.
                             BackHandler(enabled = true) { }
