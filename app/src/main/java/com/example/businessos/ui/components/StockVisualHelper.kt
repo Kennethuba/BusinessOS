@@ -109,7 +109,7 @@ object StockCategoryRegistry {
         StockCategoryPreset(
             category = "Filters & Spares",
             icon = Icons.Filled.Build,
-            accentColor = Color(0xFF3B82F6),
+            accentColor = com.example.businessos.ui.theme.StatusBlue,
             keywords = listOf("filter", "plug", "belt", "shock", "spring", "suspension", "spare")
         ),
         StockCategoryPreset(

@@ -49,8 +49,9 @@ val TealAccentLight = Color(0xFF14B8A6)
 // Authoritative Accounting Status Colors
 val StatusGreen = Color(0xFF15803D)
 val StatusAmber = Color(0xFFD97706)
-val StatusBlue = Color(0xFF1D4ED8)
-val StatusPurple = Color(0xFF4338CA)
+// Not blue: a warm neutral that reads on both the light and the dark theme.
+val StatusBlue: Color get() = if (ThemeManager.isDarkMode.value) Color(0xFFCDBBA8) else Color(0xFF5A3A28)
+val StatusPurple: Color get() = if (ThemeManager.isDarkMode.value) Color(0xFFB59A86) else Color(0xFF7A4A2E)
 val StatusRed = Color(0xFFDC2626)
 
 // Warm Craft palette (concept 2): burgundy, brass, tan leather

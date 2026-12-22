@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -84,6 +85,8 @@ fun FullScreenForm(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     text?.invoke()
+                    // Room at the end so the last field is never stuck under the phone's buttons.
+                    Spacer(Modifier.fillMaxWidth().height(120.dp))
                 }
             }
         }

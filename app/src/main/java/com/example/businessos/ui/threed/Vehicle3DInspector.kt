@@ -74,7 +74,7 @@ enum class VehicleZone(
     SUSPENSION_STEERING(
         title = "Suspension & Shocks",
         icon = Icons.Filled.DirectionsCar,
-        color = Color(0xFF3B82F6),
+        color = com.example.businessos.ui.theme.StatusBlue,
         desc = "Shock absorbers, ball joints, bushings & tie rods",
         swahiliName = "Shock Absorbers & Bushing",
         commonRepairs = listOf("Front/Rear Shock Absorbers", "Tie Rod Ends & Rack Ends", "Control Arm Bushings", "Wheel Bearings")

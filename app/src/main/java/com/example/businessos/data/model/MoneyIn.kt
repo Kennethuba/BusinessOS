@@ -38,3 +38,6 @@ data class SupplierStatementRow(val entryId: String, val date: Long, val number:
 
 /** One item on a purchase of several items. */
 data class PurchaseLine(val itemId: String, val quantity: Long, val unitCost: Money, val sizeLabel: String?)
+
+/** Money that came into and went out of cash, M-Pesa and bank accounts in a period. Moves between your own accounts are left out. */
+data class CashbookTotals(val moneyIn: Money, val moneyOut: Money)

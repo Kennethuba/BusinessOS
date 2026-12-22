@@ -2000,6 +2000,7 @@ class BusinessOsRepository(
             businessId = bizId,
             name = name.trim(),
             phone = phone.trim(),
+            email = email?.trim().orEmpty(),
             balanceCents = 0L
         )
         supplierDao.insertSupplier(supplier)
@@ -2233,32 +2234,75 @@ class BusinessOsRepository(
         )
     }
 
+    /** Spreads what is still owed over the newest bills first (payments settle the oldest), then sorts each part into age bands. */
+    private fun ageFifo(balance: Long, charges: List<Pair<Long?, Long>>): AgeingBucket {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val b = LongArray(5)
+        var left = balance
+        for ((date, amount) in charges) {
+            if (left <= 0L) break
+            val take = minOf(left, amount)
+            left -= take
+            val age = if (date == null) Long.MAX_VALUE else (now - date) / day
+            val i = when { age <= 0L -> 0; age <= 30L -> 1; age <= 60L -> 2; age <= 90L -> 3; else -> 4 }
+            b[i] += take
+        }
+        b[4] += maxOf(left, 0L) // an earlier balance with no dated bill behind it
+        return AgeingBucket(Money(b[0]), Money(b[1]), Money(b[2]), Money(b[3]), Money(b[4]))
+    }
+
+    private fun queryPairs(sql: String, vararg args: Any?): List<Pair<Long?, Long>> {
+        val out = ArrayList<Pair<Long?, Long>>()
+        database.openHelper.readableDatabase.query(sql, arrayOf(*args)).use { c ->
+            while (c.moveToNext()) out.add((if (c.isNull(0)) null else c.getLong(0)) to c.getLong(1))
+        }
+        return out
+    }
+
+    /** Age counts from the invoice due date, or from the sale date when there is no due date. */
     suspend fun generateAccountsReceivableAgeing(): Result<AccountsReceivableAgeingReport> = runCatching {
         val bizId = getActiveBusinessId()
         val customers = customerDao.getCustomers(bizId).filter { it.balanceCents > 0 }
         val items = customers.map { c ->
-            val b = AgeingBucket(current = Money(c.balanceCents))
-            EntityAgeingItem(c.id, c.name, c.phone, b)
+            val charges = queryPairs("SELECT dueDate, balanceDueCents FROM invoices WHERE businessId=? AND customerId=? AND balanceDueCents>0 ORDER BY issueDate DESC", bizId, c.id) +
+                queryPairs("SELECT createdAt, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0 ORDER BY createdAt DESC", bizId, c.id)
+            EntityAgeingItem(c.id, c.name, c.phone, ageFifo(c.balanceCents, charges))
         }
-        val total = items.fold(Money.ZERO) { acc, i -> acc + i.bucket.total }
-        AccountsReceivableAgeingReport(
-            overall = AgeingBucket(current = total),
-            customers = items
-        )
+        AccountsReceivableAgeingReport(overall = sumBuckets(items.map { it.bucket }), customers = items)
     }
 
+    /** Age counts from the bill date. Money owed from before bills were dated shows as 90+ days. */
     suspend fun generateAccountsPayableAgeing(): Result<AccountsPayableAgeingReport> = runCatching {
         val bizId = getActiveBusinessId()
         val suppliers = supplierDao.getSuppliers(bizId).filter { it.balanceCents > 0 }
-        val items = suppliers.map { s ->
-            val b = AgeingBucket(current = Money(s.balanceCents))
-            EntityAgeingItem(s.id, s.name, s.phone, b)
+        val items = suppliers.map { sup ->
+            val bills = queryPairs(
+                "SELECT e.date, l.creditCents FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId WHERE e.businessId=? AND l.notes=? AND l.creditCents>0 ORDER BY e.date DESC",
+                bizId, "supplier:${sup.id}"
+            )
+            EntityAgeingItem(sup.id, sup.name, sup.phone, ageFifo(sup.balanceCents, bills))
         }
-        val total = items.fold(Money.ZERO) { acc, i -> acc + i.bucket.total }
-        AccountsPayableAgeingReport(
-            overall = AgeingBucket(current = total),
-            suppliers = items
-        )
+        AccountsPayableAgeingReport(overall = sumBuckets(items.map { it.bucket }), suppliers = items)
+    }
+
+    private fun sumBuckets(list: List<AgeingBucket>) = AgeingBucket(
+        Money(list.sumOf { it.current.cents }), Money(list.sumOf { it.days1to30.cents }), Money(list.sumOf { it.days31to60.cents }),
+        Money(list.sumOf { it.days61to90.cents }), Money(list.sumOf { it.days90Plus.cents })
+    )
+
+    /** Money in and out of cash, M-Pesa and bank in a period (moves between your own accounts and opening balances are not counted). */
+    suspend fun cashbookTotals(from: Long, to: Long): Result<CashbookTotals> = runCatching {
+        val bizId = getActiveBusinessId()
+        var d = 0L; var c = 0L
+        database.openHelper.readableDatabase.query(
+            "SELECT COALESCE(SUM(l.debitCents),0), COALESCE(SUM(l.creditCents),0) FROM journal_lines l " +
+                "JOIN journal_entries e ON e.id=l.entryId JOIN accounts a ON a.id=l.accountId " +
+                "WHERE e.businessId=? AND e.date>=? AND e.date<? AND a.category='ASSET' AND a.code>='1010' AND a.code<='1099' " +
+                "AND e.sourceType NOT IN ('TRANSFER','OPENING_BALANCE')",
+            arrayOf<Any?>(bizId, from, to)
+        ).use { q -> if (q.moveToFirst()) { d = q.getLong(0); c = q.getLong(1) } }
+        CashbookTotals(Money(d), Money(c))
     }
 
     suspend fun recordAccountTransfer(

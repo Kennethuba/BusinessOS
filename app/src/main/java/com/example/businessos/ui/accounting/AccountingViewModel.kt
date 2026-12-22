@@ -113,6 +113,12 @@ class AccountingViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccountingUiState())
 
+    val customers: StateFlow<List<CustomerEntity>> = repository.observeCustomers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _cashbook = MutableStateFlow<CashbookTotals?>(null)
+    val cashbook: StateFlow<CashbookTotals?> = _cashbook.asStateFlow()
+
     private val _period = MutableStateFlow("month")
     val period: StateFlow<String> = _period.asStateFlow()
 
@@ -140,6 +146,10 @@ class AccountingViewModel(
 
     fun refreshReports() {
         viewModelScope.launch {
+            repository.cashbookTotals(
+                com.example.businessos.util.Periods.start(_period.value),
+                com.example.businessos.util.Periods.end(_period.value)
+            ).onSuccess { _cashbook.value = it }
             repository.generateProfitAndLoss(
                 com.example.businessos.util.Periods.start(_period.value),
                 com.example.businessos.util.Periods.end(_period.value)

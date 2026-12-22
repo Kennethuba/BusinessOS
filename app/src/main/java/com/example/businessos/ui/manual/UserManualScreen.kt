@@ -64,7 +64,7 @@ fun UserManualScreen(
                 ManualSectionCard(
                     title = AppLanguageManager.tr("1. Companies", "1. Kampuni"),
                     icon = Icons.Filled.Store,
-                    accentColor = Color(0xFF3B82F6),
+                    accentColor = com.example.businessos.ui.theme.StatusBlue,
                     content = listOf(
                         AppLanguageManager.tr("Each company is one kind of business: an auto garage or a Kariakor leather stall. Its features and its data belong only to it.", "Kila kampuni ni aina moja ya biashara: gereji au kibanda cha ngozi cha Kariakor. Kazi zake na data yake ni zake peke yake."),
                         AppLanguageManager.tr("To run both kinds, add a second company under the same login. The two never share items, customers, sales or money.", "Kuendesha aina zote mbili, ongeza kampuni ya pili kwa login ile ile. Hazishiriki bidhaa, wateja, mauzo wala pesa."),

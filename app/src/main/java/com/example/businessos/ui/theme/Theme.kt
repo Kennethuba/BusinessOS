@@ -64,7 +64,11 @@ private val DarkColorScheme = darkColorScheme(
 fun BusinessOSTheme(
     content: @Composable () -> Unit
 ) {
-    val isDark = ThemeManager.isDarkMode.value
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    androidx.compose.runtime.LaunchedEffect(systemDark, ThemeManager.mode.value) {
+        ThemeManager.isDarkMode.value = ThemeManager.resolve(systemDark)
+    }
+    val isDark = ThemeManager.resolve(systemDark)
     val colorScheme = (if (isDark) DarkColorScheme else LightColorScheme)
         .copy(primary = AmberAccent, onPrimary = TextOnAccent)
     val view = LocalView.current

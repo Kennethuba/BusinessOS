@@ -571,21 +571,15 @@ fun AppShell(
                             .padding(horizontal = 28.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            if (ThemeManager.isDarkMode.value) Icons.Default.DarkMode else Icons.Default.LightMode,
-                            contentDescription = null,
-                            tint = AmberAccent
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            AppLanguageManager.tr("Dark mode", "Hali ya giza"),
-                            fontSize = 16.sp,
-                            color = TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = ThemeManager.isDarkMode.value,
-                            onCheckedChange = { ThemeManager.setDarkMode(context, it) }
+                        com.example.businessos.ui.components.Choice(
+                            AppLanguageManager.tr("Look", "Mwonekano"),
+                            listOf(
+                                "0" to AppLanguageManager.tr("Like my phone", "Kama simu yangu"),
+                                "1" to AppLanguageManager.tr("Light", "Mwanga"),
+                                "2" to AppLanguageManager.tr("Dark", "Giza")
+                            ),
+                            ThemeManager.mode.value.toString(),
+                            { ThemeManager.setMode(context, it.toInt()) }
                         )
                     }
                 }

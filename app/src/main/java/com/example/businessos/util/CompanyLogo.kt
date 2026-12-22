@@ -61,7 +61,7 @@ object CompanyLogo {
             if (hsv[1] < 0.25f || hsv[2] < 0.2f || hsv[2] > 0.95f) continue
             r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
         }
-        if (n == 0L) return AccentTheme.SLATE
+        if (n == 0L) return AccentTheme.BURGUNDY
         val ar = r / n; val ag = g / n; val ab = b / n
         return AccentTheme.values().minByOrNull { t ->
             val c = t.main.value.toLong()

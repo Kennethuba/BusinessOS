@@ -586,7 +586,7 @@ fun WagePaymentCard(payment: WagePaymentEntity) {
                 Surface(
                     color = when (payment.paymentMethod) {
                         PaymentMethod.MPESA -> StatusGreen.copy(alpha = 0.15f)
-                        PaymentMethod.BANK -> Color(0xFF60A5FA).copy(alpha = 0.15f)
+                        PaymentMethod.BANK -> com.example.businessos.ui.theme.StatusBlue.copy(alpha = 0.15f)
                         else -> AmberAccent.copy(alpha = 0.15f)
                     },
                     shape = RoundedCornerShape(6.dp)

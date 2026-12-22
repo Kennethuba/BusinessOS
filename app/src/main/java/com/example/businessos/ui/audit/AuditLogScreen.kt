@@ -383,8 +383,8 @@ fun actionTypeColor(type: ActionType): Color = when (type) {
     ActionType.SALE_VOIDED    -> Color(0xFFEF4444) // Red
     ActionType.EXPENSE_VOIDED -> Color(0xFFEF4444) // Red
     ActionType.JOB_CANCELLED  -> Color(0xFFDC2626) // Dark Red
-    ActionType.STOCK_EDITED   -> Color(0xFF3B82F6) // Blue
-    ActionType.STOCK_ADJUSTED -> Color(0xFF3B82F6) // Blue
+    ActionType.STOCK_EDITED   -> com.example.businessos.ui.theme.StatusBlue // Blue
+    ActionType.STOCK_ADJUSTED -> com.example.businessos.ui.theme.StatusBlue // Blue
     ActionType.WAGE_PAID      -> Color(0xFF10B981) // Green
     ActionType.ROLE_CHANGED   -> Color(0xFF8B5CF6) // Purple
 }
