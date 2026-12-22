@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -512,6 +513,44 @@ fun AppShell(
         }
     }
 
+    // ---- Landing page data ----
+    val yStart = dayStart - 86_400_000L
+    val salesYesterdayCents = sales.filter { !it.isVoided && it.createdAt in yStart until dayStart }.sumOf { it.totalCents }
+    val expensesYesterdayCents = expenses.filter { !it.isVoided && it.createdAt in yStart until dayStart }.sumOf { it.amountCents }
+    fun vsYesterday(now: Long, before: Long): String =
+        if (before <= 0L) AppLanguageManager.tr("today", "leo") else {
+            val pct = ((now - before) * 100 / before).toInt()
+            (if (pct >= 0) "+" else "") + "$pct%"
+        }
+    val owingList = owingCustomers.filter { it.balanceCents > 0 }
+    val canMoney = can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE)
+    val homeTiles = buildList {
+        if (canMoney) add(HomeTile(AppLanguageManager.tr("Today's sales", "Mauzo ya leo"), salesToday.formatCompact(), vsYesterday(salesToday.cents, salesYesterdayCents), if (salesYesterdayCents > 0) salesToday.cents >= salesYesterdayCents else null))
+        if (can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeTile(AppLanguageManager.tr("Expenses", "Gharama"), expensesToday.formatCompact(), vsYesterday(expensesToday.cents, expensesYesterdayCents), if (expensesYesterdayCents > 0) expensesToday.cents <= expensesYesterdayCents else null))
+        if (can(Permission.TAKE_PAYMENT) || can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeTile(AppLanguageManager.tr("Deni", "Deni"), owedTotal.formatCompact(), AppLanguageManager.tr("${owingList.size} customers", "wateja ${owingList.size}"), null))
+    }
+    val lowItems = items.filter { it.isActive && it.stockQty <= it.lowStockThreshold }
+    val openOrders = jobCards.filter { !it.isVoided && it.stage != JobStage.INVOICED && it.stage != JobStage.CANCELLED }
+    val homeAttention = buildList {
+        if (can(Permission.STOCK_TAKE_ADJUST) && lowItems.isNotEmpty()) add(HomeAttention(AppLanguageManager.tr("Low stock", "Akiba inaisha"), AppLanguageManager.tr("${lowItems.size} items", "bidhaa ${lowItems.size}"), Icons.Default.Inventory2, com.example.businessos.ui.theme.StatusAmber, onNavigateToStockAudit))
+        if (can(Permission.TAKE_PAYMENT) && owingList.isNotEmpty()) add(HomeAttention(AppLanguageManager.tr("Payments due", "Malipo yanayodaiwa"), AppLanguageManager.tr("${owingList.size} customers", "wateja ${owingList.size}"), Icons.Default.People, AmberAccent, onNavigateToDeni))
+        if (openOrders.isNotEmpty()) add(HomeAttention(ordersLabel, AppLanguageManager.tr("${openOrders.size} open", "${openOrders.size} wazi"), Icons.Default.Build, AmberAccent, onNavigateToJobOrders))
+    }
+    val homeQuick = buildList {
+        if (can(Permission.STOCK_TAKE_ADJUST) || can(Permission.EDIT_STOCK)) add(HomeQuick(if (isGarage) AppLanguageManager.tr("Spare parts", "Vipuri") else AppLanguageManager.tr("Stock", "Akiba"), Icons.Default.Inventory2, onNavigateToStockAudit))
+        if (can(Permission.EDIT_STOCK)) add(HomeQuick(AppLanguageManager.tr("New purchase", "Ununuzi mpya"), Icons.Default.AddShoppingCart, onNavigateToPurchase))
+        if (can(Permission.TAKE_PAYMENT) || can(Permission.CREATE_CUSTOMER)) add(HomeQuick(AppLanguageManager.tr("Deni ledger", "Daftari la deni"), Icons.Default.Receipt, onNavigateToDeni))
+        if (can(Permission.CREATE_CUSTOMER)) add(HomeQuick(AppLanguageManager.tr("Customers (CRM)", "Wateja (CRM)"), Icons.Default.People, onNavigateToCrm))
+        if (can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeQuick(AppLanguageManager.tr("Reports", "Ripoti"), Icons.Default.Assessment, onNavigateToAccounting))
+    }
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val greetingText = when { hour < 12 -> AppLanguageManager.tr("Good morning", "Habari za asubuhi"); hour < 17 -> AppLanguageManager.tr("Good afternoon", "Habari za mchana"); else -> AppLanguageManager.tr("Good evening", "Habari za jioni") }
+    val firstName = (session?.name ?: "").trim().split(" ").firstOrNull().orEmpty()
+    val canSell = shopOn && can(Permission.MAKE_SALE)
+    val canOrder = jobsOn && can(Permission.INTAKE_JOB)
+    val primaryLabel: String? = if (canSell) AppLanguageManager.tr("New sale", "Mauzo mapya") else if (canOrder) newOrderLabel else null
+    val primaryAction: () -> Unit = if (canSell) onNavigateToPos else onNavigateToJobOrders
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -616,15 +655,24 @@ fun AppShell(
                 )
             },
             bottomBar = {
-                NavigationBar(
-                    containerColor = DarkSurface,
-                    modifier = Modifier.shadow(14.dp, ambientColor = Color(0xFF3B1F12).copy(alpha = 0.4f), spotColor = Color(0xFF3B1F12))
-                ) {
-                    ShellNavItem(tab == ShellTab.HOME, Icons.Default.Home, AppLanguageManager.tr("Home", "Mwanzo")) { tab = ShellTab.HOME }
-                    ShellNavItem(tab == ShellTab.DATA_ENTRY, Icons.Default.EditNote, AppLanguageManager.tr("Work", "Kazi")) { tab = ShellTab.DATA_ENTRY }
-                    if (can(Permission.MANAGE_STAFF)) ShellNavItem(false, Icons.Default.Group, AppLanguageManager.tr("Team", "Timu")) { onNavigateToStaff() }
-                    if (can(Permission.VIEW_FINANCIAL_REPORTS)) ShellNavItem(false, Icons.Default.Assessment, AppLanguageManager.tr("Reports", "Ripoti")) { onNavigateToAccounting() }
-                    ShellNavItem(tab == ShellTab.MORE, Icons.Default.MoreHoriz, AppLanguageManager.tr("More", "Zaidi")) { tab = ShellTab.MORE }
+                Box(Modifier.fillMaxWidth()) {
+                    Column {
+                        Spacer(Modifier.height(26.dp))
+                        NavigationBar(containerColor = DarkSurface, modifier = Modifier.shadow(10.dp, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))) {
+                            ShellNavItem(tab == ShellTab.HOME, Icons.Default.Home, AppLanguageManager.tr("Home", "Mwanzo")) { tab = ShellTab.HOME }
+                            ShellNavItem(tab == ShellTab.DATA_ENTRY, Icons.Default.EditNote, if (shopOn) AppLanguageManager.tr("Sales", "Mauzo") else AppLanguageManager.tr("Work", "Kazi")) { tab = ShellTab.DATA_ENTRY }
+                            Spacer(Modifier.weight(0.8f))
+                            if (can(Permission.VIEW_FINANCIAL_REPORTS)) ShellNavItem(false, Icons.Default.Assessment, AppLanguageManager.tr("Reports", "Ripoti")) { onNavigateToAccounting() }
+                            ShellNavItem(tab == ShellTab.MORE, Icons.Default.MoreHoriz, AppLanguageManager.tr("More", "Zaidi")) { tab = ShellTab.MORE }
+                        }
+                    }
+                    if (primaryLabel != null) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter).size(62.dp).shadow(8.dp, androidx.compose.foundation.shape.CircleShape)
+                                .background(AmberAccent, androidx.compose.foundation.shape.CircleShape).clickable { primaryAction() },
+                            contentAlignment = Alignment.Center
+                        ) { Text("+", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light) }
+                    }
                 }
             }
         ) { padding ->
@@ -634,24 +682,19 @@ fun AppShell(
                     .padding(padding)
             ) {
                 when (tab) {
-                    ShellTab.HOME -> DashboardContent(
+                    ShellTab.HOME -> HomeDashboard(
+                        appName = "BusinessOS",
                         companyName = companyName,
-                        headerIcon = if (isGarage) Icons.Default.Build else Icons.Default.Storefront,
-                        dateText = java.text.SimpleDateFormat("EEE, MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
-                        stats = dashStats,
-                        bannerIcon = if (isGarage) Icons.Default.Settings else Icons.Default.Edit,
-                        bannerTitle = if (isGarage) AppLanguageManager.tr("Keep your engines turning.", "Endelea kuzungusha injini.") else AppLanguageManager.tr("Craft today.", "Tengeneza leo."),
-                        bannerSub = if (isGarage) AppLanguageManager.tr("Jobs. Parts. Progress.", "Kazi. Vipuri. Maendeleo.") else AppLanguageManager.tr("Grow tomorrow.", "Kua kesho."),
-                        stageTitle = if (isGarage) AppLanguageManager.tr("Work overview", "Muhtasari wa kazi") else AppLanguageManager.tr("Production workflow", "Hatua za utengenezaji"),
-                        stages = dashStages,
-                        progress = dashProgress,
-                        listTitle = if (isGarage) AppLanguageManager.tr("Recent activity", "Shughuli za hivi karibuni") else AppLanguageManager.tr("Orders", "Oda"),
-                        rows = dashRows,
-                        moneyCards = moneyCards,
-                        needsAttention = pendings.isNotEmpty(),
-                        onHeaderIcon = { scope.launch { drawerState.open() } },
-                        onBell = { tab = ShellTab.PENDINGS },
-                        onOpenWork = onNavigateToJobOrders
+                        greeting = greetingText,
+                        userName = firstName,
+                        tagline = AppLanguageManager.tr("Manage your shop. Keep growing.", "Simamia biashara yako. Endelea kukua."),
+                        primaryLabel = primaryLabel,
+                        onPrimary = primaryAction,
+                        tiles = homeTiles,
+                        attention = homeAttention,
+                        quick = homeQuick,
+                        onMenu = { scope.launch { drawerState.open() } },
+                        onViewAll = { tab = ShellTab.PENDINGS }
                     )
 
                     ShellTab.DATA_ENTRY -> EntryGrid(dataEntries)

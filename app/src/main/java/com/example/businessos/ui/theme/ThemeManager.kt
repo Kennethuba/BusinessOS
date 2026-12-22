@@ -6,9 +6,9 @@ import androidx.compose.ui.graphics.Color
 
 /** Accent colours the owner can pick, for example to match their logo. White text reads clearly on every one. */
 enum class AccentTheme(val label: String, val swLabel: String, val main: Color, val light: Color, val dark: Color) {
+    DEEP_TEAL("Teal", "Kijani-bluu", Color(0xFF0F6670), Color(0xFF3FA9B3), Color(0xFF0A4A52)),
     BURGUNDY("Burgundy", "Zabibu", Color(0xFF6B1A27), Color(0xFFB4505C), Color(0xFF4F111B)),
     AMBER("Amber", "Chungwa", Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFF92400E)),
-    TEAL("Teal", "Kijani-bluu", Color(0xFF0F766E), Color(0xFF14B8A6), Color(0xFF115E59)),
     GREEN("Green", "Kijani", Color(0xFF15803D), Color(0xFF4ADE80), Color(0xFF166534)),
     PURPLE("Purple", "Zambarau", Color(0xFF6D28D9), Color(0xFFA78BFA), Color(0xFF5B21B6)),
     RED("Red", "Nyekundu", Color(0xFFB91C1C), Color(0xFFF87171), Color(0xFF991B1B)),
@@ -16,11 +16,11 @@ enum class AccentTheme(val label: String, val swLabel: String, val main: Color, 
 }
 
 object ThemeManager {
-    val accent = mutableStateOf(AccentTheme.BURGUNDY)
+    val accent = mutableStateOf(AccentTheme.DEEP_TEAL)
 
     fun setAccent(context: Context, theme: AccentTheme) {
         accent.value = theme
-        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("accent_theme_v2", theme.name).apply()
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("accent_theme_v3", theme.name).apply()
     }
 
     /** 0 = follow the phone, 1 = always light, 2 = always dark. */
@@ -34,7 +34,7 @@ object ThemeManager {
         val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
         mode.value = prefs.getInt("theme_mode", 0)
         isDarkMode.value = resolve(systemIsDark(context))
-        accent.value = try { AccentTheme.valueOf(prefs.getString("accent_theme_v2", "BURGUNDY") ?: "BURGUNDY") } catch (e: Exception) { AccentTheme.BURGUNDY }
+        accent.value = try { AccentTheme.valueOf(prefs.getString("accent_theme_v3", "DEEP_TEAL") ?: "DEEP_TEAL") } catch (e: Exception) { AccentTheme.DEEP_TEAL }
     }
 
     fun resolve(systemDark: Boolean): Boolean = when (mode.value) { 1 -> false; 2 -> true; else -> systemDark }
