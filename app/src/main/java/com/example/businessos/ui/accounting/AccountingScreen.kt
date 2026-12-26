@@ -141,24 +141,10 @@ fun AccountingScreen(
         },
         floatingActionButton = {
             when (selectedTab) {
-                0 -> {
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ExtendedFloatingActionButton(
-                            onClick = { receiveForm = FormPrefill() },
-                            containerColor = StatusGreen,
-                            contentColor = Color.White,
-                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                            text = { Text(AppLanguageManager.tr("Receive money", "Pokea pesa"), fontWeight = FontWeight.Bold) }
-                        )
-                        ExtendedFloatingActionButton(
-                            onClick = { expenseForm = FormPrefill() },
-                            containerColor = Color(0xFFEF4444),
-                            contentColor = Color.White,
-                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                            text = { Text(AppLanguageManager.tr("Add expense", "Rekodi matumizi"), fontWeight = FontWeight.Bold) }
-                        )
-                    }
-                }
+                0 -> PlusMenuFab(listOf(
+                    Triple(AppLanguageManager.tr("Receive money", "Pokea pesa"), StatusGreen) { receiveForm = FormPrefill() },
+                    Triple(AppLanguageManager.tr("Add expense", "Rekodi matumizi"), Color(0xFFEF4444)) { expenseForm = FormPrefill() }
+                ))
                 1 -> {
                     ExtendedFloatingActionButton(
                         onClick = { showCreateInvoiceDialog = true },
@@ -177,24 +163,10 @@ fun AccountingScreen(
                         text = { Text(AppLanguageManager.tr("New supplier", "Msambazaji mpya"), fontWeight = FontWeight.Bold) }
                     )
                 }
-                3 -> {
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ExtendedFloatingActionButton(
-                            onClick = { showAddBank = true },
-                            containerColor = AmberAccent,
-                            contentColor = TextOnAccent,
-                            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                            text = { Text(AppLanguageManager.tr("Add bank", "Ongeza benki"), fontWeight = FontWeight.Bold) }
-                        )
-                        ExtendedFloatingActionButton(
-                            onClick = { showTransferDialog = true },
-                            containerColor = TealAccent,
-                            contentColor = Color.White,
-                            icon = { Icon(Icons.Filled.SwapHoriz, contentDescription = null) },
-                            text = { Text(AppLanguageManager.tr("Move money", "Hamisha pesa"), fontWeight = FontWeight.Bold) }
-                        )
-                    }
-                }
+                3 -> PlusMenuFab(listOf(
+                    Triple(AppLanguageManager.tr("Add bank", "Ongeza benki"), AmberAccent) { showAddBank = true },
+                    Triple(AppLanguageManager.tr("Move money", "Hamisha pesa"), TealAccent) { showTransferDialog = true }
+                ))
                 else -> {}
             }
         },
@@ -1335,4 +1307,27 @@ private fun periodName(p: String): String = when (p) {
     "month" -> AppLanguageManager.tr("This month", "Mwezi huu")
     "year" -> AppLanguageManager.tr("This year", "Mwaka huu")
     else -> AppLanguageManager.tr("All time", "Wakati wote")
+}
+
+
+/** One round + button. Tap it and the choices open above it; tap a choice (or the button again) and they close. */
+@Composable
+private fun PlusMenuFab(actions: List<Triple<String, Color, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (open) actions.forEach { (label, color, run) ->
+            ExtendedFloatingActionButton(
+                onClick = { open = false; run() },
+                containerColor = color, contentColor = Color.White,
+                text = { Text(label, fontWeight = FontWeight.Bold) },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) }
+            )
+        }
+        androidx.compose.material3.FloatingActionButton(
+            onClick = { open = !open },
+            containerColor = AmberAccent, contentColor = TextOnAccent
+        ) {
+            Icon(if (open) Icons.Filled.Close else Icons.Filled.Add, contentDescription = AppLanguageManager.tr("Add", "Ongeza"))
+        }
+    }
 }
