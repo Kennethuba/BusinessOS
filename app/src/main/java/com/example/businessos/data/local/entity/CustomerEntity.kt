@@ -42,7 +42,17 @@ data class CustomerEntity(
     val town: String = "",
     val tags: String = "",
     /** Month and day, written MM-dd, so the shop can greet on birthdays. */
-    val birthday: String = ""
+    val birthday: String = "",
+    /** How we pay them / how they pay us: CASH, MPESA_PAYBILL, MPESA_TILL, MPESA_SEND or BANK. */
+    val payMethod: String = "",
+    val payBank: String = "",
+    /** Account number, paybill number, till number or phone number, depending on payMethod. */
+    val payNumber: String = "",
+    /** The account name for a paybill. */
+    val payAccount: String = "",
+    val creditDays: Int = 0,
+    /** 0 means no limit. */
+    val creditLimitCents: Long = 0L
 ) {
     val balance: Double get() = balanceCents / 100.0
     val balanceMoney: Money get() = Money(balanceCents)

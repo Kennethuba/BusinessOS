@@ -488,6 +488,7 @@ fun PosScreen(
             CheckoutDialog(
                 totalAmount = totalAmount,
                 customers = customers,
+                onCreateCustomer = { n, ph, t, done -> viewModel.createCustomerQuick(n, ph, t, done) },
                 onDismiss = { showCheckoutSheet = false },
                 onConfirm = { method, customerId, mpesaCode, cashPaid, mpesaPaid ->
                     viewModel.checkout(method, customerId, mpesaCode, cashPaid, mpesaPaid) {
@@ -905,11 +906,14 @@ fun CartSheetContent(
 fun CheckoutDialog(
     totalAmount: Money,
     customers: List<CustomerEntity>,
+    onCreateCustomer: (String, String, com.example.businessos.data.model.PartyTerms, (CustomerEntity) -> Unit) -> Unit = { _, _, _, _ -> },
     onDismiss: () -> Unit,
     onConfirm: (method: PaymentMethod, customerId: String?, mpesaCode: String?, cashPaid: Money?, mpesaPaid: Money?) -> Unit
 ) {
     var selectedMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var mpesaCode by remember { mutableStateOf("") }
+    var channel by remember { mutableStateOf("BUYGOODS") }
+    var showNewCustomer by remember { mutableStateOf(false) }
     var mpesaSmsInput by remember { mutableStateOf("") }
     var cashAmt by remember { mutableStateOf("") }
     var mpesaAmt by remember { mutableStateOf("") }
@@ -1084,6 +1088,8 @@ fun CheckoutDialog(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    com.example.businessos.ui.pos.PickField(AppLanguageManager.tr("M-Pesa type", "Aina ya M-Pesa"), com.example.businessos.ui.components.mpesaChannelOptions(), channel, { channel = it })
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = mpesaCode,
                         onValueChange = { mpesaCode = it.uppercase() },
@@ -1107,6 +1113,12 @@ fun CheckoutDialog(
                         text = AppLanguageManager.tr("Customer who owes", "Mteja anayedaiwa"),
                         style = MaterialTheme.typography.labelSmall,
                         color = AmberAccent
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    androidx.compose.material3.OutlinedButton(onClick = { showNewCustomer = true }, modifier = Modifier.fillMaxWidth()) { Text(AppLanguageManager.tr("+ New customer", "+ Mteja mpya")) }
+                    if (showNewCustomer) com.example.businessos.ui.components.PartyForm(
+                        supplier = false, onDismiss = { showNewCustomer = false },
+                        onSave = { n, ph, t -> onCreateCustomer(n, ph, t) { selectedCustomer = it }; showNewCustomer = false }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -1161,7 +1173,8 @@ fun CheckoutDialog(
                 onClick = {
                     val isSplit = selectedMethod == PaymentMethod.SPLIT
                     onConfirm(
-                        selectedMethod, selectedCustomer?.id, mpesaCode.ifBlank { null },
+                        selectedMethod, selectedCustomer?.id,
+                        if (selectedMethod == PaymentMethod.MPESA || selectedMethod == PaymentMethod.SPLIT) (com.example.businessos.ui.components.mpesaChannelName(channel) + " " + mpesaCode).trim() else mpesaCode.ifBlank { null },
                         if (isSplit) (cashMoney ?: Money.ZERO) else null,
                         if (isSplit || selectedMethod == PaymentMethod.MPESA) (mpesaMoney ?: Money.ZERO) else null
                     )

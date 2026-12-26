@@ -268,6 +268,7 @@ fun AccountingScreen(
             onCreateType = { name, done -> viewModel.createExpenseCategory(name, done) },
             onDismiss = { expenseForm = null },
             suppliers = suppliers,
+            onCreateSupplier = { n, ph, t, done -> viewModel.createSupplierQuick(n, ph, t, done) },
             onConfirm = { cat, title, amount, method, note, paidFrom, supId, newSup ->
                 viewModel.recordExpense(cat, title, amount, method, note, paidFrom, supId, newSup)
                 expenseForm = null
@@ -303,7 +304,7 @@ fun AccountingScreen(
         PaySupplierForm(
             supplier = sup, accounts = accounts,
             onDismiss = { payingSupplier = null },
-            onConfirm = { amt, code -> viewModel.paySupplier(sup.id, amt, code) { payingSupplier = null } }
+            onConfirm = { amt, code, note -> viewModel.paySupplier(sup.id, amt, code, note) { payingSupplier = null } }
         )
     }
     if (showAddBank) {
@@ -366,10 +367,11 @@ fun AccountingScreen(
     }
 
     if (showAddSupplierDialog) {
-        AddSupplierDialog(
+        com.example.businessos.ui.components.PartyForm(
+            supplier = true,
             onDismiss = { showAddSupplierDialog = false },
-            onConfirm = { name, phone, email ->
-                viewModel.createSupplier(name, phone, email)
+            onSave = { name, phone, terms ->
+                viewModel.createSupplier(name, phone, terms)
                 showAddSupplierDialog = false
             }
         )

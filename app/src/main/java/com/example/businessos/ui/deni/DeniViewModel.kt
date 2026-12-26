@@ -40,11 +40,12 @@ class DeniViewModel(
         phone: String,
         initialCredit: Money = Money.ZERO,
         dueDate: Long? = null,
-        notes: String = ""
+        notes: String = "",
+        terms: com.example.businessos.data.model.PartyTerms = com.example.businessos.data.model.PartyTerms()
     ) {
         viewModelScope.launch {
             _errorMessage.value = null
-            val result = repository.createCustomer(name, phone, initialCredit, dueDate, notes)
+            val result = repository.createCustomer(name, phone, initialCredit, dueDate, notes, terms)
             result.onSuccess {
                 _successMessage.value = "Customer ${it.name} created"
             }.onFailure {

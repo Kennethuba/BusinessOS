@@ -64,10 +64,13 @@ fun AddExpenseForm(
     onCreateType: (String, (AccountEntity) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     suppliers: List<com.example.businessos.data.local.entity.SupplierEntity> = emptyList(),
+    onCreateSupplier: (String, String, com.example.businessos.data.model.PartyTerms, (com.example.businessos.data.local.entity.SupplierEntity) -> Unit) -> Unit = { _, _, _, _ -> },
     onConfirm: (categoryCode: String, title: String, amount: Money, method: PaymentMethod, note: String, paidFromCode: String, supplierId: String?, newSupplier: String?) -> Unit
 ) {
     var supplierId by remember { mutableStateOf<String?>(null) }
     var newSupplier by remember { mutableStateOf("") }
+    var channel by remember { mutableStateOf("BUYGOODS") }
+    var showNewSupplier by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf(prefill.amount) }
@@ -102,9 +105,9 @@ fun AddExpenseForm(
                     }) { Text(tr("Add this type", "Ongeza aina hii")) }
                 }
 
-                com.example.businessos.ui.components.Choice(
+                com.example.businessos.ui.components.PayAccountPicker(
                     tr("Paid from", "Ulilipa kutoka"),
-                    payChoicesFor(accounts) + ("2010" to tr("Pay later (bill)", "Lipa baadaye (deni)")), payCode, { payCode = it }
+                    payChoicesFor(accounts) + ("2010" to tr("Pay later (bill)", "Lipa baadaye (deni)")), payCode, { payCode = it }, channel, { channel = it }
                 )
                 if (payCode == "2010") {
                     if (suppliers.isNotEmpty()) {
@@ -114,10 +117,8 @@ fun AddExpenseForm(
                             onSelect = { supplierId = it; newSupplier = "" }
                         )
                     }
-                    OutlinedTextField(
-                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
-                        singleLine = true, label = { Text(tr("Or type a new name", "Au andika jina jipya")) }, modifier = Modifier.fillMaxWidth()
-                    )
+                    androidx.compose.material3.OutlinedButton(onClick = { showNewSupplier = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("+ New supplier", "+ Msambazaji mpya")) }
+                    if (showNewSupplier) com.example.businessos.ui.components.PartyForm(supplier = true, onDismiss = { showNewSupplier = false }, onSave = { n, ph, t -> onCreateSupplier(n, ph, t) { supplierId = it.id; newSupplier = "" }; showNewSupplier = false })
                     Text(tr("It counts as an expense now. You pay it later from Accounts, Suppliers.", "Inahesabiwa kama gharama sasa. Utalipa baadaye kutoka Accounts, Suppliers."), color = TextMuted, fontSize = 12.sp)
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) }, modifier = Modifier.fillMaxWidth())
@@ -127,7 +128,7 @@ fun AddExpenseForm(
             Button(
                 enabled = title.isNotBlank() && money > Money.ZERO && category != null &&
                     (payCode != "2010" || supplierId != null || newSupplier.isNotBlank()),
-                onClick = { onConfirm(category!!, title, money, methodFor(payCode), note, payCode, supplierId, newSupplier.ifBlank { null }) },
+                onClick = { onConfirm(category!!, title, money, methodFor(payCode), com.example.businessos.ui.components.withChannel(note, payCode, channel), payCode, supplierId, newSupplier.ifBlank { null }) },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
             ) { Text(tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
         },
@@ -145,6 +146,7 @@ fun ReceiveMoneyForm(
     var source by remember { mutableStateOf<MoneyInSource?>(null) }
     var amountStr by remember { mutableStateOf(prefill.amount) }
     var toCode by remember { mutableStateOf(prefill.accountCode) }
+    var channel by remember { mutableStateOf("BUYGOODS") }
     var who by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val money = Money.parseOrZero(amountStr)
@@ -165,7 +167,7 @@ fun ReceiveMoneyForm(
                     FilterChip(selected = source == s, onClick = { source = s }, label = { Text(label) })
                     if (source == s) Text(help, fontSize = 12.sp, color = TextMuted)
                 }
-                com.example.businessos.ui.components.Choice(tr("It went into", "Imeingia kwenye"), payChoicesFor(accounts), toCode, { toCode = it })
+                com.example.businessos.ui.components.PayAccountPicker(tr("It went into", "Imeingia kwenye"), payChoicesFor(accounts), toCode, { toCode = it }, channel, { channel = it })
                 OutlinedTextField(value = who, onValueChange = { who = it }, singleLine = true, label = { Text(tr("From whom (optional)", "Kutoka kwa nani (si lazima)")) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) }, modifier = Modifier.fillMaxWidth())
             }
@@ -173,7 +175,7 @@ fun ReceiveMoneyForm(
         confirmButton = {
             Button(
                 enabled = money > Money.ZERO && source != null,
-                onClick = { onConfirm(source!!, money, toCode, who, note) },
+                onClick = { onConfirm(source!!, money, toCode, who, com.example.businessos.ui.components.withChannel(note, toCode, channel)) },
                 colors = ButtonDefaults.buttonColors(containerColor = StatusGreen)
             ) { Text(tr("Save", "Hifadhi"), fontWeight = FontWeight.Bold) }
         },
@@ -435,10 +437,11 @@ fun PaySupplierForm(
     supplier: com.example.businessos.data.local.entity.SupplierEntity,
     accounts: List<com.example.businessos.data.local.entity.AccountEntity>,
     onDismiss: () -> Unit,
-    onConfirm: (amount: Money, paidFromCode: String) -> Unit
+    onConfirm: (amount: Money, paidFromCode: String, note: String) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
-    var from by remember { mutableStateOf("1010") }
+    var from by remember { mutableStateOf(when (supplier.payMethod) { "MPESA_PAYBILL", "MPESA_TILL", "MPESA_SEND" -> "1020"; else -> "1010" }) }
+    var channel by remember { mutableStateOf(when (supplier.payMethod) { "MPESA_PAYBILL" -> "PAYBILL"; "MPESA_SEND" -> "SEND"; else -> "BUYGOODS" }) }
     val parsed = Money.parseOrZero(amount.replace(",", ""))
     FullScreenForm(
         onDismissRequest = onDismiss,
@@ -452,11 +455,13 @@ fun PaySupplierForm(
                 )
                 Text(tr("You owe ${Money(supplier.balanceCents).formatted}", "Unamdai ${Money(supplier.balanceCents).formatted}"), color = TextMuted)
                 TextButton(onClick = { amount = Money(supplier.balanceCents).toFormattedDouble() }) { Text(tr("Pay all", "Lipa yote")) }
-                com.example.businessos.ui.components.Choice(tr("Paid from", "Imelipwa kutoka"), payChoicesFor(accounts), from, { from = it })
+                val hint = com.example.businessos.ui.components.payHint(supplier.payMethod, supplier.payBank, supplier.payNumber, supplier.payAccount)
+                if (hint.isNotBlank()) Text(tr("They like to be paid: $hint", "Wanapenda kulipwa: $hint"), color = TextSecondary, fontSize = 14.sp)
+                com.example.businessos.ui.components.PayAccountPicker(tr("Paid from", "Imelipwa kutoka"), payChoicesFor(accounts), from, { from = it }, channel, { channel = it })
             }
         },
         confirmButton = {
-            Button(enabled = parsed > Money.ZERO, onClick = { onConfirm(parsed, from) }) { Text(tr("Pay", "Lipa"), fontWeight = FontWeight.Bold) }
+            Button(enabled = parsed > Money.ZERO, onClick = { onConfirm(parsed, from, com.example.businessos.ui.components.withChannel("", from, channel)) }) { Text(tr("Pay", "Lipa"), fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Ghairi")) } }
     )

@@ -195,9 +195,9 @@ class AccountingViewModel(
 
     suspend fun businessName(): String = repository.businessName()
 
-    fun paySupplier(supplierId: String, amount: Money, paidFromCode: String, onDone: () -> Unit) {
+    fun paySupplier(supplierId: String, amount: Money, paidFromCode: String, note: String = "", onDone: () -> Unit) {
         viewModelScope.launch {
-            repository.paySupplier(supplierId, amount, paidFromCode).onSuccess {
+            repository.paySupplier(supplierId, amount, paidFromCode, note).onSuccess {
                 _userMessage.value = AppLanguageManager.tr("Payment saved", "Malipo yamehifadhiwa")
                 refreshReports()
                 onDone()
@@ -306,9 +306,17 @@ class AccountingViewModel(
         }
     }
 
-    fun createSupplier(name: String, phone: String, email: String) {
+    /** Creates a supplier from inside another form and hands it back so it can be picked straight away. */
+    fun createSupplierQuick(name: String, phone: String, terms: com.example.businessos.data.model.PartyTerms, onCreated: (SupplierEntity) -> Unit) {
         viewModelScope.launch {
-            val res = repository.createSupplier(name, phone, email)
+            repository.createSupplier(name, phone, null, terms).onSuccess { onCreated(it) }
+                .onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
+        }
+    }
+
+    fun createSupplier(name: String, phone: String, terms: com.example.businessos.data.model.PartyTerms) {
+        viewModelScope.launch {
+            val res = repository.createSupplier(name, phone, null, terms)
             res.onSuccess {
                 _userMessage.value = AppLanguageManager.tr("Supplier ${it.name} added", "Msambazaji ${it.name} ameongezwa")
             }.onFailure {

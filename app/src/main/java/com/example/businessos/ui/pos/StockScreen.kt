@@ -278,6 +278,8 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
     val suppliers by viewModel.suppliers.collectAsState()
     var supplierId by remember { mutableStateOf<String?>(null) }
     var newSupplier by remember { mutableStateOf("") }
+    var channel by remember { mutableStateOf("BUYGOODS") }
+    var showNewSupplier by remember { mutableStateOf(false) }
     val error by viewModel.errorMessage.collectAsState()
     val q = Qty.parse(qty)
     val c = money(cost)
@@ -321,9 +323,9 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                     val avg = (item.costPriceCents * item.stockQty + c.cents * q + (item.stockQty + q) / 2) / (item.stockQty + q)
                     Text(tr("New average cost: ${Money(avg).formatted} per ${item.unit}", "Gharama mpya ya wastani: ${Money(avg).formatted} kwa ${item.unit}"), color = TextMuted)
                 }
-                com.example.businessos.ui.components.Choice(
+                com.example.businessos.ui.components.PayAccountPicker(
                     tr("How did you pay?", "Ulilipa vipi?"),
-                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }
+                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }, channel, { channel = it }
                 )
                 if (payCode == "CREDIT") {
                     if (suppliers.isNotEmpty()) {
@@ -334,11 +336,8 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                             onSelect = { supplierId = it; newSupplier = "" }
                         )
                     }
-                    OutlinedTextField(
-                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        label = { Text(tr("Or type a new supplier name", "Au andika jina la msambazaji mpya")) }
-                    )
+                    androidx.compose.material3.OutlinedButton(onClick = { showNewSupplier = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("+ New supplier", "+ Msambazaji mpya")) }
+                    if (showNewSupplier) com.example.businessos.ui.components.PartyForm(supplier = true, onDismiss = { showNewSupplier = false }, onSave = { n, ph, t -> viewModel.createSupplierQuick(n, ph, t) { supplierId = it.id; newSupplier = "" }; showNewSupplier = false })
                 }
                 error?.let { Text(it, color = com.example.businessos.ui.theme.StatusRed) }
             }
@@ -356,7 +355,8 @@ private fun BuyStockForm(item: ItemEntity, sizes: List<ItemSizeEntity>, viewMode
                 // The form stays open until the save works, so an error is never lost.
                 viewModel.receiveStock(
                     item.id, q!!, c!!, method, sizeLabel = pickedSize, paidFromCode = payCode.takeIf { it != "CREDIT" },
-                    supplierId = supplierId, newSupplierName = newSupplier.ifBlank { null }
+                    supplierId = supplierId, newSupplierName = newSupplier.ifBlank { null },
+                    note = com.example.businessos.ui.components.withChannel("", payCode, channel)
                 ) { onClose() }
             }) { Text(tr("Save", "Hifadhi")) }
         }
@@ -394,6 +394,8 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var payCode by remember { mutableStateOf("1010") }
     var supplierId by remember { mutableStateOf<String?>(null) }
     var newSupplier by remember { mutableStateOf("") }
+    var channel by remember { mutableStateOf("BUYGOODS") }
+    var showNewSupplier by remember { mutableStateOf(false) }
     var extra by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { viewModel.clearMessages() }
@@ -426,7 +428,7 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 viewModel.receivePurchase(
                     lines.mapNotNull { l -> parsed(l)?.let { com.example.businessos.data.model.PurchaseLine(it.item.id, it.qty, it.cost, l.size.ifBlank { null }) } },
                     method, payCode.takeIf { it != "CREDIT" }, supplierId, newSupplier.ifBlank { null },
-                    extraMoney ?: Money.ZERO, note
+                    extraMoney ?: Money.ZERO, com.example.businessos.ui.components.withChannel(note, payCode, channel)
                 ) { onClose() }
             }) { Text(tr("Save", "Hifadhi")) }
         },
@@ -469,9 +471,9 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
                 if ((extraMoney?.cents ?: 0L) > 0L) {
                     Text(tr("The extra cost is shared across the items, so each item's cost is the true cost to you.", "Gharama ya ziada inagawanywa kwa bidhaa, ili gharama ya kila moja iwe kamili."), color = TextMuted)
                 }
-                com.example.businessos.ui.components.Choice(
+                com.example.businessos.ui.components.PayAccountPicker(
                     tr("How did you pay?", "Ulilipa vipi?"),
-                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }
+                    com.example.businessos.ui.accounting.payChoicesFor(accounts) + ("CREDIT" to tr("On credit", "Deni")), payCode, { payCode = it }, channel, { channel = it }
                 )
                 if (payCode == "CREDIT") {
                     if (suppliers.isNotEmpty()) PickField(
@@ -479,11 +481,8 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
                         options = suppliers.map { it.id to it.name }, selected = supplierId,
                         onSelect = { supplierId = it; newSupplier = "" }
                     )
-                    OutlinedTextField(
-                        value = newSupplier, onValueChange = { newSupplier = it; if (it.isNotBlank()) supplierId = null },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        label = { Text(tr("Or type a new supplier name", "Au andika jina la msambazaji mpya")) }
-                    )
+                    androidx.compose.material3.OutlinedButton(onClick = { showNewSupplier = true }, modifier = Modifier.fillMaxWidth()) { Text(tr("+ New supplier", "+ Msambazaji mpya")) }
+                    if (showNewSupplier) com.example.businessos.ui.components.PartyForm(supplier = true, onDismiss = { showNewSupplier = false }, onSave = { n, ph, t -> viewModel.createSupplierQuick(n, ph, t) { supplierId = it.id; newSupplier = "" }; showNewSupplier = false })
                 }
                 OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("Note (optional)", "Maelezo (si lazima)")) })
                 Text("${tr("Total to pay", "Jumla ya kulipa")}: ${Money(total).formatted}", fontWeight = FontWeight.Bold, color = TextPrimary)

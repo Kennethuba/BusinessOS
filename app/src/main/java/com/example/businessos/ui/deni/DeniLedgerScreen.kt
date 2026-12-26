@@ -312,8 +312,8 @@ fun DeniLedgerScreen(
         if (showAddCustomerDialog) {
             AddCustomerDialog(
                 onDismiss = { showAddCustomerDialog = false },
-                onAdd = { name, phone, initialBal, dueDate, notes ->
-                    viewModel.addCustomer(name, phone, Money.fromShillingsDouble(initialBal), dueDate, notes)
+                onAdd = { name, phone, initialBal, dueDate, notes, terms ->
+                    viewModel.addCustomer(name, phone, Money.fromShillingsDouble(initialBal), dueDate, notes, terms)
                     showAddCustomerDialog = false
                 }
             )
@@ -911,8 +911,9 @@ fun SetDueDateDialog(
 @Composable
 fun AddCustomerDialog(
     onDismiss: () -> Unit,
-    onAdd: (name: String, phone: String, initialCredit: Double, dueDate: Long?, notes: String) -> Unit
+    onAdd: (name: String, phone: String, initialCredit: Double, dueDate: Long?, notes: String, terms: com.example.businessos.data.model.PartyTerms) -> Unit
 ) {
+    val terms = androidx.compose.runtime.remember { com.example.businessos.ui.components.PartyTermsState() }
     val dayMs = 24L * 60 * 60 * 1000
     val now = System.currentTimeMillis()
     var name by remember { mutableStateOf("") }
@@ -1015,6 +1016,8 @@ fun AddCustomerDialog(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(14.dp))
+                com.example.businessos.ui.components.PartyTermsFields(terms, paying = false)
             }
         },
         confirmButton = {
@@ -1022,7 +1025,7 @@ fun AddCustomerDialog(
                 onClick = {
                     val bal = initialBalance.toDoubleOrNull() ?: 0.0
                     if (name.isNotBlank() && phone.isNotBlank()) {
-                        onAdd(name, phone, bal, selectedDueDate, notes)
+                        onAdd(name, phone, bal, selectedDueDate, notes, terms.toTerms())
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = AmberAccent, contentColor = TextOnAccent)

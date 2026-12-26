@@ -524,10 +524,21 @@ fun AppShell(
         }
     val owingList = owingCustomers.filter { it.balanceCents > 0 }
     val canMoney = can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE)
+    val summary by viewModel.summary.collectAsState()
+    val homePeriod by viewModel.period.collectAsState()
+    val zero = Money.ZERO
     val homeTiles = buildList {
-        if (canMoney) add(HomeTile(AppLanguageManager.tr("Today's sales", "Mauzo ya leo"), salesToday.formatCompact(), vsYesterday(salesToday.cents, salesYesterdayCents), if (salesYesterdayCents > 0) salesToday.cents >= salesYesterdayCents else null))
-        if (can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeTile(AppLanguageManager.tr("Expenses", "Gharama"), expensesToday.formatCompact(), vsYesterday(expensesToday.cents, expensesYesterdayCents), if (expensesYesterdayCents > 0) expensesToday.cents <= expensesYesterdayCents else null))
-        if (can(Permission.TAKE_PAYMENT) || can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeTile(AppLanguageManager.tr("Deni", "Deni"), owedTotal.formatCompact(), AppLanguageManager.tr("${owingList.size} customers", "wateja ${owingList.size}"), null))
+        val sm = summary
+        if (canMoney) add(HomeTile(AppLanguageManager.tr("Sales", "Mauzo"), (sm?.sales ?: zero).formatCompact(), "", null))
+        if (can(Permission.EDIT_STOCK) || can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeTile(AppLanguageManager.tr("Purchases", "Manunuzi"), (sm?.purchases ?: zero).formatCompact(), "", null))
+        if (can(Permission.VIEW_FINANCIAL_REPORTS)) {
+            add(HomeTile(AppLanguageManager.tr("Money in", "Pesa zilizoingia"), (sm?.moneyIn ?: zero).formatCompact(), "", null))
+            add(HomeTile(AppLanguageManager.tr("Money out", "Pesa zilizotoka"), (sm?.moneyOut ?: zero).formatCompact(), "", null))
+            val pr = sm?.profit ?: zero
+            add(HomeTile(AppLanguageManager.tr("Income statement", "Faida au hasara"), pr.formatCompact(), if (pr >= zero) AppLanguageManager.tr("profit", "faida") else AppLanguageManager.tr("loss", "hasara"), pr >= zero))
+            add(HomeTile(AppLanguageManager.tr("You owe", "Unadaiwa"), (sm?.youOwe ?: zero).formatCompact(), AppLanguageManager.tr("now", "sasa"), null))
+            add(HomeTile(AppLanguageManager.tr("Owed to you", "Unadai"), (sm?.owedToYou ?: zero).formatCompact(), AppLanguageManager.tr("now", "sasa"), null))
+        }
     }
     val lowItems = items.filter { it.isActive && it.stockQty <= it.lowStockThreshold }
     val openOrders = jobCards.filter { !it.isVoided && it.stage != JobStage.INVOICED && it.stage != JobStage.CANCELLED }
@@ -537,11 +548,10 @@ fun AppShell(
         if (openOrders.isNotEmpty()) add(HomeAttention(ordersLabel, AppLanguageManager.tr("${openOrders.size} open", "${openOrders.size} wazi"), Icons.Default.Build, AmberAccent, onNavigateToJobOrders))
     }
     val homeQuick = buildList {
-        if (can(Permission.STOCK_TAKE_ADJUST) || can(Permission.EDIT_STOCK)) add(HomeQuick(if (isGarage) AppLanguageManager.tr("Spare parts", "Vipuri") else AppLanguageManager.tr("Stock", "Akiba"), Icons.Default.Inventory2, onNavigateToStockAudit))
+        if (can(Permission.STOCK_TAKE_ADJUST) || can(Permission.EDIT_STOCK)) add(HomeQuick(if (isGarage) AppLanguageManager.tr("Spare parts summary", "Muhtasari wa vipuri") else AppLanguageManager.tr("Stock summary", "Muhtasari wa akiba"), Icons.Default.Inventory2, onNavigateToStockAudit))
         if (can(Permission.EDIT_STOCK)) add(HomeQuick(AppLanguageManager.tr("New purchase", "Ununuzi mpya"), Icons.Default.AddShoppingCart, onNavigateToPurchase))
-        if (can(Permission.TAKE_PAYMENT) || can(Permission.CREATE_CUSTOMER)) add(HomeQuick(AppLanguageManager.tr("Deni ledger", "Daftari la deni"), Icons.Default.Receipt, onNavigateToDeni))
-        if (can(Permission.CREATE_CUSTOMER)) add(HomeQuick(AppLanguageManager.tr("Customers (CRM)", "Wateja (CRM)"), Icons.Default.People, onNavigateToCrm))
         if (can(Permission.VIEW_FINANCIAL_REPORTS)) add(HomeQuick(AppLanguageManager.tr("Reports", "Ripoti"), Icons.Default.Assessment, onNavigateToAccounting))
+        if (can(Permission.VIEW_FINANCIAL_REPORTS) || can(Permission.MAKE_SALE) || can(Permission.TAKE_PAYMENT)) add(HomeQuick(AppLanguageManager.tr("Payments and receipts", "Malipo na risiti"), Icons.Default.Receipt, onNavigateToReceipts))
     }
     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val greetingText = when { hour < 12 -> AppLanguageManager.tr("Good morning", "Habari za asubuhi"); hour < 17 -> AppLanguageManager.tr("Good afternoon", "Habari za mchana"); else -> AppLanguageManager.tr("Good evening", "Habari za jioni") }
@@ -691,6 +701,8 @@ fun AppShell(
                         primaryLabel = primaryLabel,
                         onPrimary = primaryAction,
                         tiles = homeTiles,
+                        period = homePeriod,
+                        onPeriod = viewModel::setPeriod,
                         attention = homeAttention,
                         quick = homeQuick,
                         onMenu = { scope.launch { drawerState.open() } },

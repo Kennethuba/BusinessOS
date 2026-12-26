@@ -61,6 +61,8 @@ fun HomeDashboard(
     primaryLabel: String?,
     onPrimary: () -> Unit,
     tiles: List<HomeTile>,
+    period: String,
+    onPeriod: (String) -> Unit,
     attention: List<HomeAttention>,
     quick: List<HomeQuick>,
     onMenu: () -> Unit,
@@ -102,6 +104,15 @@ fun HomeDashboard(
 
         if (tiles.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
+            com.example.businessos.ui.pos.PickField(
+                label = tr("Period", "Kipindi"),
+                options = listOf(
+                    "today" to tr("Today", "Leo"), "yesterday" to tr("Yesterday", "Jana"), "week" to tr("This week", "Wiki hii"),
+                    "month" to tr("This month", "Mwezi huu"), "year" to tr("This year", "Mwaka huu"), "all" to tr("All time", "Muda wote")
+                ),
+                selected = period, onSelect = onPeriod
+            )
+            Spacer(Modifier.height(10.dp))
             // Three across on a normal phone, two across on a very small one, so nothing is squeezed.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val perRow = if (maxWidth >= 340.dp) 3 else 2

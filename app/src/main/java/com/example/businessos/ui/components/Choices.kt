@@ -3,6 +3,11 @@ package com.example.businessos.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ButtonDefaults
@@ -22,17 +27,22 @@ import com.example.businessos.ui.theme.TextSecondary
 /** A big tappable tile. The chosen one is filled; the rest are plain. */
 @Composable
 fun Tile(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val readable = if (scheme.primary.luminance() > 0.5f) Color(0xFF1B1410) else Color.White
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) scheme.primary else scheme.surface,
-            contentColor = if (selected) readable else scheme.onSurface
-        )
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    androidx.compose.foundation.layout.Box(
+        modifier
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(if (selected) com.example.businessos.ui.theme.AmberAccent else com.example.businessos.ui.theme.CardBackground)
+            .border(1.dp, if (selected) com.example.businessos.ui.theme.AmberAccent else com.example.businessos.ui.theme.CardBorder, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
-        Text(text, maxLines = 3, fontSize = 14.sp, textAlign = TextAlign.Center, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        Text(
+            text, maxLines = 3, fontSize = 14.sp, textAlign = TextAlign.Center,
+            color = if (selected) Color.White else com.example.businessos.ui.theme.TextPrimary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }
 

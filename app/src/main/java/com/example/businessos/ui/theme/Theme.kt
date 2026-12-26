@@ -39,7 +39,13 @@ private val LightColorScheme = lightColorScheme(
     onSurface = Color(0xFF1A1F1F),
     surfaceVariant = Color(0xFFEDEBE7),
     onSurfaceVariant = Color(0xFF545A5A),
-    outline = Color(0xFFDDD9D2)
+    outline = Color(0xFFDDD9D2),
+    outlineVariant = Color(0xFFDDD9D2),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF3F1ED),
+    surfaceContainer = Color(0xFFEFEDE9),
+    surfaceContainerHigh = Color(0xFFEDEBE7),
+    surfaceContainerHighest = Color(0xFFE6E3DE)
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -57,7 +63,13 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = Color(0xFFEFF4F3),
     surfaceVariant = Color(0xFF212C2C),
     onSurfaceVariant = Color(0xFFC3CECD),
-    outline = Color(0xFF212C2C)
+    outline = Color(0xFF5B6B6B),
+    outlineVariant = Color(0xFF2E3B3B),
+    surfaceContainerLowest = Color(0xFF0C1111),
+    surfaceContainerLow = Color(0xFF141C1C),
+    surfaceContainer = Color(0xFF172020),
+    surfaceContainerHigh = Color(0xFF212C2C),
+    surfaceContainerHighest = Color(0xFF2A3636)
 )
 
 @Composable
@@ -93,7 +105,10 @@ fun BusinessOSTheme(
         colorScheme = colorScheme,
         typography = Typography
     ) {
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, fontScale),
+            androidx.compose.material3.LocalContentColor provides TextPrimary
+        ) {
             BoxWithConstraints(Modifier.fillMaxSize().background(DarkBackground), contentAlignment = Alignment.TopCenter) {
                 val column = if (maxWidth > 640.dp) 640.dp else maxWidth
                 Box(Modifier.width(column).fillMaxHeight()) { content() }

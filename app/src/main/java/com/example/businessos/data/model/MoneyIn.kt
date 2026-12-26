@@ -41,3 +41,9 @@ data class PurchaseLine(val itemId: String, val quantity: Long, val unitCost: Mo
 
 /** Money that came into and went out of cash, M-Pesa and bank accounts in a period. Moves between your own accounts are left out. */
 data class CashbookTotals(val moneyIn: Money, val moneyOut: Money)
+
+/** The numbers on the Home page for one period. Owed amounts are as at now. */
+data class HomeSummary(
+    val sales: Money, val purchases: Money, val moneyIn: Money, val moneyOut: Money,
+    val profit: Money, val owedToYou: Money, val youOwe: Money
+)

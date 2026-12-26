@@ -50,7 +50,7 @@ fun FullScreenForm(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = DarkBackground) {
+        Surface(modifier = Modifier.fillMaxSize(), color = DarkBackground, contentColor = TextPrimary) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

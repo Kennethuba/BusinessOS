@@ -78,7 +78,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 5
+        const val SCHEMA_VERSION = 6
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
@@ -117,6 +117,18 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v4 -> v5: customer relations: contact and social details, notes and follow-ups. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("customers", "suppliers")) {
+                    for (col in listOf("payMethod", "payBank", "payNumber", "payAccount")) {
+                        db.execSQL("ALTER TABLE `$table` ADD COLUMN `$col` TEXT NOT NULL DEFAULT ''")
+                    }
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `creditDays` INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `creditLimitCents` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 for (col in listOf("whatsapp", "email", "facebook", "instagram", "tiktok", "town", "tags", "birthday")) {
@@ -159,7 +171,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance

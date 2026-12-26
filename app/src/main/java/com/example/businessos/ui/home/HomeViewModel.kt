@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +47,19 @@ class HomeViewModel(
 
     val invoices: StateFlow<List<InvoiceEntity>> = repository.observeInvoices()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** The period the Home numbers cover: today, yesterday, week, month, year or all. */
+    val period = MutableStateFlow("today")
+    fun setPeriod(p: String) { period.value = p }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val summary: StateFlow<com.example.businessos.data.model.HomeSummary?> = kotlinx.coroutines.flow.combine(
+        listOf<kotlinx.coroutines.flow.Flow<Any?>>(period, sales, expenses, items, deniCustomers, invoices, repository.observeSuppliers())
+    ) { it[0] as String }
+        .mapLatest { p ->
+            repository.homeSummary(com.example.businessos.util.Periods.start(p), com.example.businessos.util.Periods.end(p)).getOrNull()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()

@@ -506,6 +506,7 @@ class BusinessOsRepository(
                     }
                     val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
                         ?: throw IllegalArgumentException("Supplier not found")
+                    checkSupplierLimit(sup, total.cents)
                     supplierDao.adjustPayable(sup.id, bizId, total.cents)
                     supplierTag = "supplier:${sup.id}"
                 }
@@ -1012,7 +1013,16 @@ class BusinessOsRepository(
 
             // Customer Deni update if credit
             if (paymentMethod == PaymentMethod.CREDIT && customerId != null) {
+                val cust = customerDao.getCustomerById(customerId, bizId)
+                if (cust != null && cust.creditLimitCents > 0 && cust.balanceCents + total.cents > cust.creditLimitCents) {
+                    throw IllegalArgumentException(
+                        "${cust.name}'s credit limit is ${Money(cust.creditLimitCents).formatted}. They already owe ${Money(cust.balanceCents).formatted}, so this sale of ${total.formatted} is over the limit."
+                    )
+                }
                 customerDao.updateBalanceCents(customerId, bizId, total.cents)
+                if (cust != null && cust.creditDays > 0 && cust.dueDate == null) {
+                    customerDao.updateCustomer(cust.copy(dueDate = System.currentTimeMillis() + cust.creditDays * 86_400_000L, balanceCents = cust.balanceCents + total.cents))
+                }
             }
 
             // What the goods cost leaves stock and becomes cost of goods sold, so profit is real profit.
@@ -1224,7 +1234,8 @@ class BusinessOsRepository(
         phone: String,
         initialCredit: Money = Money.ZERO,
         dueDate: Long? = null,
-        notes: String? = null
+        notes: String? = null,
+        terms: com.example.businessos.data.model.PartyTerms = com.example.businessos.data.model.PartyTerms()
     ): Result<CustomerEntity> = runCatching {
         checkPermission(Permission.CREATE_CUSTOMER)
         val bizId = getActiveBusinessId()
@@ -1246,7 +1257,10 @@ class BusinessOsRepository(
             phone = normalizedPhone,
             balanceCents = initialCredit.cents,
             dueDate = dueDate,
-            notes = notes?.trim().orEmpty()
+            notes = notes?.trim().orEmpty(),
+            email = terms.email.trim(),
+            payMethod = terms.payMethod, payBank = terms.payBank, payNumber = terms.payNumber.trim(), payAccount = terms.payAccount.trim(),
+            creditDays = terms.creditDays, creditLimitCents = terms.creditLimit.cents
         )
 
         database.withTransaction {
@@ -1623,6 +1637,7 @@ class BusinessOsRepository(
                 }
                 val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == sid }
                     ?: throw IllegalArgumentException("Supplier not found")
+                checkSupplierLimit(sup, amount.cents)
                 supplierDao.adjustPayable(sup.id, bizId, amount.cents)
                 supplierNote = "supplier:${sup.id}"
             }
@@ -1993,15 +2008,26 @@ class BusinessOsRepository(
 
     // ── Supplier Management ──────────────────────────────────────────────────
 
-    suspend fun createSupplier(name: String, phone: String, email: String?): Result<SupplierEntity> = runCatching {
+    private fun checkSupplierLimit(sup: SupplierEntity, addCents: Long) {
+        if (sup.creditLimitCents > 0 && sup.balanceCents + addCents > sup.creditLimitCents) {
+            throw IllegalArgumentException(
+                "${sup.name} allows credit up to ${Money(sup.creditLimitCents).formatted}. You already owe ${Money(sup.balanceCents).formatted}, so ${Money(addCents).formatted} more is over the limit."
+            )
+        }
+    }
+
+    suspend fun createSupplier(name: String, phone: String, email: String?, terms: com.example.businessos.data.model.PartyTerms = com.example.businessos.data.model.PartyTerms()): Result<SupplierEntity> = runCatching {
         val bizId = getActiveBusinessId()
+        if (name.isBlank()) throw IllegalArgumentException("Enter the supplier's name")
         val supplier = SupplierEntity(
             id = UUID.randomUUID().toString(),
             businessId = bizId,
             name = name.trim(),
             phone = phone.trim(),
-            email = email?.trim().orEmpty(),
-            balanceCents = 0L
+            email = (email?.trim().orEmpty()).ifBlank { terms.email.trim() },
+            balanceCents = 0L,
+            payMethod = terms.payMethod, payBank = terms.payBank, payNumber = terms.payNumber.trim(), payAccount = terms.payAccount.trim(),
+            creditDays = terms.creditDays, creditLimitCents = terms.creditLimit.cents
         )
         supplierDao.insertSupplier(supplier)
         supplier
@@ -2292,6 +2318,31 @@ class BusinessOsRepository(
     )
 
     /** Money in and out of cash, M-Pesa and bank in a period (moves between your own accounts and opening balances are not counted). */
+    suspend fun homeSummary(from: Long, to: Long): Result<com.example.businessos.data.model.HomeSummary> = runCatching {
+        val bizId = getActiveBusinessId()
+        val moved = accountMovement(bizId, from, to)
+        val accounts = accountDao.getAccounts(bizId)
+        fun movement(code: String, creditSide: Boolean): Long {
+            val a = accounts.firstOrNull { it.code == code } ?: return 0L
+            val (d, c) = moved[a.id] ?: (0L to 0L)
+            return if (creditSide) c - d else d - c
+        }
+        var purchases = 0L
+        database.openHelper.readableDatabase.query(
+            "SELECT COALESCE(SUM(l.debitCents),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId JOIN accounts a ON a.id=l.accountId " +
+                "WHERE e.businessId=? AND e.date>=? AND e.date<? AND e.sourceType='PURCHASE_BILL' AND a.code='1300'",
+            arrayOf<Any?>(bizId, from, to)
+        ).use { q -> if (q.moveToFirst()) purchases = q.getLong(0) }
+        val cash = cashbookTotals(from, to).getOrThrow()
+        val profit = generateProfitAndLoss(from, to).getOrThrow().netProfit
+        com.example.businessos.data.model.HomeSummary(
+            sales = Money(movement("4010", true)), purchases = Money(purchases),
+            moneyIn = cash.moneyIn, moneyOut = cash.moneyOut, profit = profit,
+            owedToYou = Money(accounts.firstOrNull { it.code == "1200" }?.balanceCents ?: 0L),
+            youOwe = Money(accounts.firstOrNull { it.code == "2010" }?.balanceCents ?: 0L)
+        )
+    }
+
     suspend fun cashbookTotals(from: Long, to: Long): Result<CashbookTotals> = runCatching {
         val bizId = getActiveBusinessId()
         var d = 0L; var c = 0L
