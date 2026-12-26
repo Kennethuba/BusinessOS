@@ -87,11 +87,18 @@ fun ScanListButtons(
     }
 }
 
+/** Lines the scan could not match to stock, each with a button to create that item. */
 @Composable
-fun UnmatchedNote(lines: List<ScannedLine>) {
+fun UnmatchedNote(lines: List<ScannedLine>, onCreate: (String) -> Unit = {}) {
     val missing = lines.filter { it.item == null }.map { it.text }
-    if (missing.isNotEmpty()) Text(
-        tr("Not found in your stock: ", "Hazipo kwenye akiba: ") + missing.joinToString(", ") + tr(". Add them to stock first, or pick them by hand.", ". Ziongeze kwenye akiba kwanza, au zichague mwenyewe."),
-        color = TextMuted, fontSize = 12.sp
-    )
+    if (missing.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tr("Not found in your stock:", "Hazipo kwenye akiba:"), color = TextMuted, fontSize = 12.sp)
+        missing.forEach { text ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(text, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                androidx.compose.material3.TextButton(onClick = { onCreate(text.filter { !it.isDigit() }.trim()) }) { Text(tr("Create item", "Unda bidhaa")) }
+            }
+        }
+    }
 }

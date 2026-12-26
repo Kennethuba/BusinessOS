@@ -152,8 +152,8 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
 }
 
 @Composable
-fun AddItemForm(viewModel: PosViewModel, onClose: () -> Unit) {
-    var name by remember { mutableStateOf("") }
+fun AddItemForm(viewModel: PosViewModel, initialName: String = "", onClose: () -> Unit) {
+    var name by remember { mutableStateOf(initialName) }
     var retail by remember { mutableStateOf("") }
     var wholesale by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("") }
@@ -399,7 +399,20 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var extra by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var scanned by remember { mutableStateOf<List<com.example.businessos.util.ScannedLine>>(emptyList()) }
+    var creatingName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { viewModel.clearMessages() }
+    // After a missing item is created, pick up the scanned lines that now match it.
+    LaunchedEffect(items) {
+        if (scanned.any { it.item == null }) {
+            val again = com.example.businessos.util.ListScanner.match(scanned.map { it.text }, items, sizesByItem)
+            val fresh = again.filterIndexed { i, r -> r.item != null && scanned[i].item == null }
+            if (fresh.isNotEmpty()) {
+                if (lines.size == 1 && lines[0].itemId == null) lines.clear()
+                lines.addAll(fresh.map { r -> PLine(itemId = r.item!!.id, size = r.size, cost = if (r.item.costPriceCents > 0L) Money(r.item.costPriceCents).toFormattedDouble() else "") })
+            }
+            scanned = again
+        }
+    }
 
     fun parsed(l: PLine): PurchaseLineParsed? {
         val item = items.firstOrNull { it.id == l.itemId } ?: return null
@@ -447,7 +460,8 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
                         lines.addAll(found)
                     }
                 })
-                com.example.businessos.ui.components.UnmatchedNote(scanned)
+                com.example.businessos.ui.components.UnmatchedNote(scanned) { creatingName = it }
+                creatingName?.let { n -> AddItemForm(viewModel, initialName = n) { creatingName = null } }
                 lines.forEachIndexed { i, l ->
                     val sizes = sizesByItem[l.itemId].orEmpty()
                     val item = items.firstOrNull { it.id == l.itemId }

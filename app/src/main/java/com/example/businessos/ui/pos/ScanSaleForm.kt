@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -40,6 +41,14 @@ fun ScanSaleForm(viewModel: PosViewModel, onClose: () -> Unit) {
     val sizesByItem by viewModel.itemSizes.collectAsState()
     val rows = remember { mutableStateListOf<SaleScanRow>() }
     var scanned by remember { mutableStateOf<List<ScannedLine>>(emptyList()) }
+    var creatingName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(items) {
+        if (scanned.any { it.item == null }) {
+            val again = com.example.businessos.util.ListScanner.match(scanned.map { it.text }, items, sizesByItem)
+            again.forEachIndexed { i, r -> if (r.item != null && scanned[i].item == null) rows.add(SaleScanRow(r.item.id, r.size)) }
+            scanned = again
+        }
+    }
 
     FullScreenForm(
         onDismissRequest = onClose,
@@ -67,7 +76,8 @@ fun ScanSaleForm(viewModel: PosViewModel, onClose: () -> Unit) {
                     rows.clear()
                     res.filter { it.item != null }.forEach { rows.add(SaleScanRow(it.item!!.id, it.size)) }
                 })
-                UnmatchedNote(scanned)
+                UnmatchedNote(scanned) { creatingName = it }
+                creatingName?.let { n -> AddItemForm(viewModel, initialName = n) { creatingName = null } }
                 if (rows.isEmpty()) Text(tr("Take a photo of the list. The names and sizes come from your stock; you only type how many.", "Piga picha orodha. Majina na size zinatoka kwenye akiba yako; wewe andika kiasi tu."), color = TextMuted)
                 rows.forEachIndexed { i, r ->
                     val item = items.firstOrNull { it.id == r.picked }
