@@ -114,6 +114,7 @@ fun PosScreen(
     onNavigateBack: () -> Unit,
     onSwitchWorkspace: () -> Unit
 ) {
+    var showScanSale by remember { mutableStateOf(false) }
     val session by viewModel.session.collectAsState()
     val items by viewModel.items.collectAsState()
     val customers by viewModel.customers.collectAsState()
@@ -220,7 +221,9 @@ fun PosScreen(
                     ),
                     shape = RoundedCornerShape(12.dp)
                 )
+                androidx.compose.material3.TextButton(onClick = { showScanSale = true }) { Text(AppLanguageManager.tr("Scan a list instead", "Piga picha orodha badala yake")) }
             }
+            if (showScanSale) ScanSaleForm(viewModel) { showScanSale = false }
 
             // Low Stock Alert Banner (Clean White/Dark card styling)
             val lowStockItems = remember(items) { items.filter { it.stockQty <= it.minStockLevel } }

@@ -103,6 +103,7 @@ dependencies {
 
     // Gson Serialization
     implementation(libs.gson)
+    implementation(libs.mlkit.text.recognition)
 
     // Testing & Debugging
     testImplementation(libs.junit)

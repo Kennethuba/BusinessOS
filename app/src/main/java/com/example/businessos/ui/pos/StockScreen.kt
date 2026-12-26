@@ -398,6 +398,7 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
     var showNewSupplier by remember { mutableStateOf(false) }
     var extra by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var scanned by remember { mutableStateOf<List<com.example.businessos.util.ScannedLine>>(emptyList()) }
     LaunchedEffect(Unit) { viewModel.clearMessages() }
 
     fun parsed(l: PLine): PurchaseLineParsed? {
@@ -436,6 +437,17 @@ fun NewPurchaseForm(viewModel: PosViewModel, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 error?.let { Text(it, color = StatusRed) }
+                com.example.businessos.ui.components.ScanListButtons(items, sizesByItem, onScanned = { res ->
+                    scanned = res
+                    val found = res.filter { it.item != null }.map { r ->
+                        PLine(itemId = r.item!!.id, size = r.size, cost = if (r.item.costPriceCents > 0L) Money(r.item.costPriceCents).toFormattedDouble() else "")
+                    }
+                    if (found.isNotEmpty()) {
+                        if (lines.size == 1 && lines[0].itemId == null) lines.clear()
+                        lines.addAll(found)
+                    }
+                })
+                com.example.businessos.ui.components.UnmatchedNote(scanned)
                 lines.forEachIndexed { i, l ->
                     val sizes = sizesByItem[l.itemId].orEmpty()
                     val item = items.firstOrNull { it.id == l.itemId }
