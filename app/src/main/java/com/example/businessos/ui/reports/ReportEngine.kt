@@ -205,7 +205,7 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
                 val r = rows(
                     "SELECT strftime('%Y-%m-%d', m.createdAt/1000,'unixepoch','localtime'), i.name, m.quantityDelta, m.unitCostCents, " +
                         "m.quantityDelta*m.unitCostCents/1000, m.notes FROM stock_movements m JOIN items i ON i.id=m.itemId " +
-                        "WHERE m.businessId=? AND m.movementType='PURCHASE' AND m.createdAt>=? AND m.createdAt<? ORDER BY m.createdAt DESC LIMIT 500", biz, from, to
+                        "WHERE m.businessId=? AND m.movementType='PURCHASE' AND m.referenceId NOT IN (SELECT sourceId FROM journal_entries WHERE sourceType='VOID_REVERSAL' AND sourceId IS NOT NULL) AND m.createdAt>=? AND m.createdAt<? ORDER BY m.createdAt DESC LIMIT 500", biz, from, to
                 )
                 ReportTable(
                     "Purchases", listOf("Day", "Item", "Qty", "Cost", "Total"),

@@ -110,4 +110,40 @@ class MigrationTest {
         db.close()
         room.close()
     }
+
+    @Test
+    fun v4ToV5AddsTheCustomerRelationColumnsAndNotes() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        val db = openScratch()
+        db.execSQL("CREATE TABLE customers(id TEXT NOT NULL PRIMARY KEY)")
+        AppDatabase.MIGRATION_4_5.migrate(db)
+        assertEquals(shape(roomDb, "customer_notes"), shape(db, "customer_notes"))
+        for (col in listOf("whatsapp", "email", "facebook", "instagram", "tiktok", "town", "tags", "birthday")) {
+            assertEquals(col, colOf(roomDb, "customers", col), colOf(db, "customers", col))
+        }
+        db.close()
+        room.close()
+    }
+
+    @Test
+    fun v5ToV6AddsPaymentTermsToCustomersAndSuppliers() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        val db = openScratch()
+        for (t in listOf("customers", "suppliers")) db.execSQL("CREATE TABLE $t(id TEXT NOT NULL PRIMARY KEY)")
+        AppDatabase.MIGRATION_5_6.migrate(db)
+        for (t in listOf("customers", "suppliers")) {
+            for (col in listOf("payMethod", "payBank", "payNumber", "payAccount", "creditDays", "creditLimitCents")) {
+                assertEquals("$t.$col", colOf(roomDb, t, col), colOf(db, t, col))
+            }
+        }
+        db.close()
+        room.close()
+    }
+
+    private fun colOf(db: SupportSQLiteDatabase, table: String, col: String): List<String> =
+        shape(db, table).filter { it.startsWith("col $col ") }.also { assertEquals("missing $table.$col", 1, it.size) }
 }

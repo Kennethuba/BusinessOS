@@ -545,4 +545,61 @@ class LedgerInvariantTest {
         assertEquals("+254733000222", saved.whatsapp)
         assertEquals("@janeshoes", saved.instagram)
     }
+
+    private val now get() = System.currentTimeMillis()
+
+    @Test
+    fun aVoidedSaleLeavesMoneyInAndOut() = runBlocking {
+        val item = repo.createItem("Soap", Money(100), Money(100), costPrice = Money(50), initialStock = 10_000L).getOrThrow()
+        val from = now - 60_000
+        val before = repo.cashbookTotals(from, now + 60_000).getOrThrow()
+        val sale = repo.recordSale(null, null, listOf(SaleLineItem(item.id, "Soap", 2_000L, Money(100), Money(50)))).getOrThrow()
+        repo.voidSale(sale.id, "mistake").getOrThrow()
+        assertEquals(before, repo.cashbookTotals(from, now + 60_000).getOrThrow())
+        assertBooksBalance()
+    }
+
+    @Test
+    fun payingOffClearsTheDueDateAndInvoicesRespectTheLimit() = runBlocking {
+        val item = repo.createItem("Soap", Money(100), Money(100), costPrice = Money(50), initialStock = 10_000L).getOrThrow()
+        val cust = repo.createCustomer("Asha", "0722000000", terms = com.example.businessos.data.model.PartyTerms(creditDays = 7, creditLimit = Money(500))).getOrThrow()
+        fun sell() = runBlocking {
+            repo.recordSale(cust.id, "Asha", listOf(SaleLineItem(item.id, "Soap", 2_000L, Money(100), Money(50))), paymentMethod = PaymentMethod.CREDIT).getOrThrow()
+        }
+        fun due() = runBlocking { db.customerDao().getCustomerById(cust.id, bizId)!!.dueDate }
+        sell()
+        assertTrue(due()!! > now)
+        repo.recordDeniPayment(cust.id, Money(200)).getOrThrow()
+        assertEquals(null, due())
+        sell()
+        assertTrue(due()!! > now)
+        val tooBig = repo.createInvoice(cust.id, "Asha", "0722000000", listOf(com.example.businessos.data.model.InvoiceLineItem(description = "Goods", qty = 1, unitPrice = Money(400))))
+        assertTrue(tooBig.isFailure)
+        assertEquals(200L, db.customerDao().getCustomerById(cust.id, bizId)!!.balanceCents)
+        assertBooksBalance()
+    }
+
+    @Test
+    fun aWrongPurchaseCanBeUndone() = runBlocking {
+        val item = repo.createItem("Soap", Money(100), Money(100), costPrice = Money(50), initialStock = 10_000L).getOrThrow()
+        repo.receiveStock(item.id, 5_000L, Money(80), PaymentMethod.CREDIT, newSupplierName = "Magyka").getOrThrow()
+        fun entryId() = db.openHelper.readableDatabase.query("SELECT id FROM journal_entries WHERE sourceType='PURCHASE_BILL' AND isReversed=0")
+            .use { c -> c.moveToFirst(); c.getString(0) }
+        val id = entryId()
+        repo.voidPurchase(id).getOrThrow()
+        assertEquals(10_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(50L, scalar("SELECT costPriceCents FROM items WHERE id='${item.id}'"))
+        assertEquals(0L, scalar("SELECT balanceCents FROM suppliers"))
+        assertTrue(repo.voidPurchase(id).isFailure)
+        val supplier = db.supplierDao().getSuppliers(bizId).single()
+        assertEquals(0L, repo.getSupplierStatement(supplier.id).getOrThrow().sumOf { it.amountCents })
+        assertBooksBalance()
+
+        // Once some of it is sold, undoing is refused and nothing moves.
+        repo.receiveStock(item.id, 5_000L, Money(80), PaymentMethod.CASH).getOrThrow()
+        repo.recordSale(null, null, listOf(SaleLineItem(item.id, "Soap", 12_000L, Money(100), Money(60)))).getOrThrow()
+        assertTrue(repo.voidPurchase(entryId()).isFailure)
+        assertEquals(3_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertBooksBalance()
+    }
 }

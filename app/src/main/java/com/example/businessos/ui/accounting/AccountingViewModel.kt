@@ -226,6 +226,15 @@ class AccountingViewModel(
         }
     }
 
+    fun voidPurchase(entryId: String) {
+        viewModelScope.launch {
+            repository.voidPurchase(entryId).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("Purchase undone", "Manunuzi yamefutwa")
+                refreshReports()
+            }.onFailure { _userMessage.value = it.localizedMessage ?: "Error" }
+        }
+    }
+
     fun reverseMoneyIn(entryId: String) {
         viewModelScope.launch {
             repository.reverseMoneyIn(entryId).onSuccess {

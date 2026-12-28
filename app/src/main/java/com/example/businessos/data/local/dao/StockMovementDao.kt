@@ -17,6 +17,9 @@ interface StockMovementDao {
     @Query("SELECT * FROM stock_movements WHERE itemId = :itemId ORDER BY createdAt DESC")
     suspend fun getByItem(itemId: String): List<StockMovementEntity>
 
+    @Query("SELECT * FROM stock_movements WHERE businessId = :businessId AND referenceType = :type AND referenceId = :id")
+    suspend fun getByReference(businessId: String, type: String, id: String): List<StockMovementEntity>
+
     @Query("SELECT * FROM stock_movements WHERE businessId = :businessId ORDER BY createdAt DESC")
     fun observeByBusiness(businessId: String): Flow<List<StockMovementEntity>>
 

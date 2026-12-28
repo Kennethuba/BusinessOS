@@ -319,7 +319,11 @@ fun AccountingScreen(
             title = { Text(AppLanguageManager.tr("Cancel this entry?", "Futa muamala huu?"), fontWeight = FontWeight.Bold) },
             text = { Text(AppLanguageManager.tr("Use this only if it was entered by mistake. The app records an opposite entry, so the books stay correct and the history is kept.", "Tumia hii kama ulikosea tu. Programu itarekodi muamala wa kinyume, hesabu zibaki sahihi na historia ibaki.")) },
             confirmButton = {
-                TextButton(onClick = { viewModel.reverseMoneyIn(id); cancelEntryId = null; viewModel.closeEntry() }) {
+                TextButton(onClick = {
+                    if (journalEntries.firstOrNull { it.id == id }?.sourceType == JournalSourceType.PURCHASE_BILL) viewModel.voidPurchase(id)
+                    else viewModel.reverseMoneyIn(id)
+                    cancelEntryId = null; viewModel.closeEntry()
+                }) {
                     Text(AppLanguageManager.tr("Yes, cancel it", "Ndiyo, futa"))
                 }
             },
@@ -823,7 +827,7 @@ private fun GeneralLedgerTab(
                             }
                             if (entry.isReversed) {
                                 Text(AppLanguageManager.tr("Taken back", "Imerudishwa"), color = TextMuted, fontSize = 12.sp)
-                            } else if (entry.sourceType == JournalSourceType.MONEY_IN || entry.sourceType == JournalSourceType.CASH_ADJUSTMENT) {
+                            } else if (entry.sourceType == JournalSourceType.MONEY_IN || entry.sourceType == JournalSourceType.CASH_ADJUSTMENT || entry.sourceType == JournalSourceType.PURCHASE_BILL) {
                                 TextButton(onClick = { onTakeBack(entry.id) }) { Text(AppLanguageManager.tr("Cancel this entry (it was a mistake)", "Futa muamala huu (ulikuwa kosa)")) }
                             }
                         }

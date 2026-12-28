@@ -97,7 +97,7 @@ fun UnmatchedNote(lines: List<ScannedLine>, onCreate: (String) -> Unit = {}) {
         missing.forEach { text ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(text, modifier = Modifier.weight(1f), fontSize = 14.sp)
-                androidx.compose.material3.TextButton(onClick = { onCreate(text.filter { !it.isDigit() }.trim()) }) { Text(tr("Create item", "Unda bidhaa")) }
+                androidx.compose.material3.TextButton(onClick = { onCreate(ListScanner.nameFrom(text)) }) { Text(tr("Create item", "Unda bidhaa")) }
             }
         }
     }

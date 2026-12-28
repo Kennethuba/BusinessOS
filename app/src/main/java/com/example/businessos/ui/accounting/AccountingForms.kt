@@ -249,8 +249,8 @@ fun DailyCashUpTab(
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }
     val startOfToday = cal.timeInMillis
-    val todaySales = sales.filter { it.createdAt >= startOfToday }
-    val todayExpenses = expenses.filter { it.createdAt >= startOfToday }
+    val todaySales = sales.filter { !it.isVoided && it.createdAt >= startOfToday }
+    val todayExpenses = expenses.filter { !it.isVoided && it.createdAt >= startOfToday }
     val cashSales = Money(todaySales.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.totalCents })
     val mpesaSales = Money(todaySales.filter { it.paymentMethod == PaymentMethod.MPESA }.sumOf { it.totalCents })
     val cashSpent = Money(todayExpenses.filter { it.paymentMethod == PaymentMethod.CASH }.sumOf { it.amountCents })

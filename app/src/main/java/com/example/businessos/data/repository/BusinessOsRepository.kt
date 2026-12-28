@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+private const val DAY_MS = 86_400_000L
+
 class BusinessOsRepository(
     val database: AppDatabase,
     private val authRepository: AuthRepository,
@@ -1020,8 +1022,10 @@ class BusinessOsRepository(
                     )
                 }
                 customerDao.updateBalanceCents(customerId, bizId, total.cents)
-                if (cust != null && cust.creditDays > 0 && cust.dueDate == null) {
-                    customerDao.updateCustomer(cust.copy(dueDate = System.currentTimeMillis() + cust.creditDays * 86_400_000L, balanceCents = cust.balanceCents + total.cents))
+                // Someone who owed nothing starts a fresh due date; an old one must not make this sale overdue.
+                if (cust != null && (cust.balanceCents <= 0L || cust.dueDate == null)) {
+                    val due = if (cust.creditDays > 0) System.currentTimeMillis() + cust.creditDays * DAY_MS else null
+                    customerDao.updateCustomer(cust.copy(dueDate = due, balanceCents = cust.balanceCents + total.cents))
                 }
             }
 
@@ -1110,7 +1114,10 @@ class BusinessOsRepository(
 
             // Restore customer balance if credit sale
             if (sale.paymentMethod == PaymentMethod.CREDIT && sale.customerId != null) {
+                val before = customerDao.getCustomerById(sale.customerId, bizId)
+                val autoDue = before?.let { oldestUnpaidDue(it) }
                 customerDao.updateBalanceCents(sale.customerId, bizId, -sale.totalCents)
+                refreshDueDate(sale.customerId, bizId, before?.dueDate, autoDue)
             }
 
             // Post Reversing Journal Entry
@@ -1166,6 +1173,96 @@ class BusinessOsRepository(
                 details = "Voided sale ${sale.saleNumber}. Reason: $reason",
                 before = "${sale.saleNumber}: ${Money(sale.totalCents).formatted}"
             )
+        }
+    }
+
+    /**
+     * The due date of the oldest credit still unpaid, taking payments as clearing the oldest first.
+     * Null when nothing is owed or the customer has no credit days.
+     */
+    private fun oldestUnpaidDue(c: CustomerEntity): Long? {
+        if (c.balanceCents <= 0L || c.creditDays <= 0) return null
+        val term = c.creditDays * DAY_MS
+        val charges = queryPairs("SELECT createdAt + $term, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0", c.businessId, c.id) +
+            queryPairs("SELECT dueDate, totalAmountCents FROM invoices WHERE businessId=? AND customerId=?", c.businessId, c.id)
+        var left = c.balanceCents
+        var oldest: Long? = null
+        for ((due, cents) in charges.sortedByDescending { it.first ?: 0L }) {
+            if (left <= 0L) break
+            left -= cents
+            oldest = due
+        }
+        return oldest
+    }
+
+    /** After a payment or a void: clear the date when nothing is owed; move an automatic date on. A date typed by hand stays. */
+    private suspend fun refreshDueDate(customerId: String, bizId: String, oldDue: Long?, oldAutoDue: Long?) {
+        val now = customerDao.getCustomerById(customerId, bizId) ?: return
+        val next = when {
+            now.balanceCents <= 0L -> null
+            oldDue != null && oldAutoDue != null && Math.abs(oldDue - oldAutoDue) < DAY_MS -> oldestUnpaidDue(now)
+            else -> return
+        }
+        if (next != now.dueDate) customerDao.updateCustomer(now.copy(dueDate = next))
+    }
+
+    /** Takes back a purchase entered by mistake: the goods, the money or supplier debt, with the history kept. */
+    suspend fun voidPurchase(entryId: String): Result<Unit> = runCatching {
+        checkPermission(Permission.VOID_RECORD)
+        val bizId = getActiveBusinessId()
+        val userId = getActiveUserId()
+        database.withTransaction {
+            val entry = journalEntryDao.getEntryById(entryId, bizId) ?: throw IllegalArgumentException("Entry not found")
+            val purchaseId = entry.sourceId
+            if (entry.sourceType != JournalSourceType.PURCHASE_BILL || purchaseId == null) throw IllegalArgumentException("This is not a purchase")
+            if (entry.isReversed) throw IllegalStateException("Already taken back")
+
+            for (m in stockMovementDao.getByReference(bizId, "PURCHASE", purchaseId)) {
+                val item = itemDao.getItemById(m.itemId, bizId) ?: throw IllegalArgumentException("Item not found")
+                val qty = m.quantityDelta
+                val inStock = m.sizeLabel?.let { database.itemSizeDao().find(item.id, it)?.stockQty ?: 0L } ?: item.stockQty
+                if (inStock < qty || item.stockQty < qty) throw IllegalStateException(
+                    "Some of the ${item.name} from this purchase is already sold or used, so it cannot be undone."
+                )
+                // Take this purchase out of the average cost.
+                val left = item.stockQty - qty
+                val value = item.costPriceCents * item.stockQty - m.unitCostCents * qty
+                val cost = if (left > 0L && value > 0L) (value + left / 2) / left else item.costPriceCents
+                itemDao.updateItem(item.copy(stockQty = left, costPriceCents = cost, updatedAt = System.currentTimeMillis()))
+                adjustSize(item.id, bizId, m.sizeLabel, -qty)
+                stockMovementDao.insertMovement(
+                    newMovement(
+                        businessId = bizId, itemId = item.id, type = StockMovementType.ADJUSTMENT, delta = -qty,
+                        balanceAfter = left, referenceType = "PURCHASE_VOID", referenceId = purchaseId,
+                        notes = "Purchase undone", userId = userId, unitCostCents = m.unitCostCents, sizeLabel = m.sizeLabel
+                    )
+                )
+            }
+
+            var tag: String? = null
+            val original = journalLineDao.getByEntry(entryId)
+            for (l in original) {
+                if (l.creditCents > 0 && l.notes.startsWith("supplier:")) {
+                    tag = l.notes
+                    val sup = supplierDao.getSuppliers(bizId).firstOrNull { it.id == l.notes.removePrefix("supplier:") }
+                    if (sup != null) {
+                        if (sup.balanceCents < l.creditCents) throw IllegalStateException(
+                            "You have already paid ${sup.name} for some of this, so it cannot be undone."
+                        )
+                        supplierDao.adjustPayable(sup.id, bizId, -l.creditCents)
+                    }
+                }
+            }
+            val lines = original.map { l ->
+                val a = accountDao.getAccountById(l.accountId, bizId) ?: throw IllegalStateException("Account missing")
+                JournalLineItem(a.id, a.code, a.name, debit = Money(l.creditCents), credit = Money(l.debitCents),
+                    narration = if (l.creditCents > 0) tag else null)
+            }
+            val rev = postJournalEntry(
+                bizId, System.currentTimeMillis(), "Purchase undone: ${entry.description}",
+                JournalSourceType.VOID_REVERSAL, purchaseId, entry.side, lines
+            )
+            journalEntryDao.markReversed(entryId, rev.id)
         }
     }
 
@@ -1300,7 +1397,9 @@ class BusinessOsRepository(
                 ?: throw IllegalArgumentException("Customer not found")
 
             if (amountPaid <= Money.ZERO) throw IllegalArgumentException("Enter an amount more than zero")
+            val autoDue = oldestUnpaidDue(customer)
             customerDao.updateBalanceCents(customerId, bizId, -amountPaid.cents)
+            refreshDueDate(customerId, bizId, customer.dueDate, autoDue)
 
             // A receipt record, so the payment can be listed and shared later.
             paymentDao.insertPayment(
@@ -1901,6 +2000,12 @@ class BusinessOsRepository(
         val total = items.fold(Money.ZERO) { acc, i -> acc + i.total }
 
         database.withTransaction {
+            val cust = customerId?.let { customerDao.getCustomerById(it, bizId) }
+            if (cust != null && cust.creditLimitCents > 0 && cust.balanceCents + total.cents > cust.creditLimitCents) {
+                throw IllegalArgumentException(
+                    "${cust.name}'s credit limit is ${Money(cust.creditLimitCents).formatted}. They already owe ${Money(cust.balanceCents).formatted}, so this invoice of ${total.formatted} is over the limit."
+                )
+            }
             val invNum = documentCounterDao.nextNumber(bizId, DocumentType.INVOICE, "INV-")
             val invId = UUID.randomUUID().toString()
 
@@ -1980,10 +2085,13 @@ class BusinessOsRepository(
             val newBalance = (Money(inv.totalAmountCents) - newPaid).coerceAtLeast(Money.ZERO)
             val newStatus = if (newBalance == Money.ZERO) InvoiceStatus.PAID else InvoiceStatus.PARTIALLY_PAID
 
+            val before = inv.customerId?.let { customerDao.getCustomerById(it, bizId) }
+            val autoDue = before?.let { oldestUnpaidDue(it) }
             invoiceDao.recordInvoicePayment(invoiceId, bizId, amount.cents, newStatus)
 
             if (inv.customerId != null) {
                 customerDao.updateBalanceCents(inv.customerId, bizId, -amount.cents)
+                refreshDueDate(inv.customerId, bizId, before?.dueDate, autoDue)
             }
 
             val cashAccount = accountDao.getAccountByCode(receiptAccountCode(paymentMethod), bizId)
@@ -2304,7 +2412,7 @@ class BusinessOsRepository(
         val suppliers = supplierDao.getSuppliers(bizId).filter { it.balanceCents > 0 }
         val items = suppliers.map { sup ->
             val bills = queryPairs(
-                "SELECT e.date, l.creditCents FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId WHERE e.businessId=? AND l.notes=? AND l.creditCents>0 ORDER BY e.date DESC",
+                "SELECT e.date, l.creditCents FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId WHERE e.businessId=? AND l.notes=? AND l.creditCents>0 AND e.isReversed=0 ORDER BY e.date DESC",
                 bizId, "supplier:${sup.id}"
             )
             EntityAgeingItem(sup.id, sup.name, sup.phone, ageFifo(sup.balanceCents, bills))
@@ -2330,7 +2438,7 @@ class BusinessOsRepository(
         var purchases = 0L
         database.openHelper.readableDatabase.query(
             "SELECT COALESCE(SUM(l.debitCents),0) FROM journal_lines l JOIN journal_entries e ON e.id=l.entryId JOIN accounts a ON a.id=l.accountId " +
-                "WHERE e.businessId=? AND e.date>=? AND e.date<? AND e.sourceType='PURCHASE_BILL' AND a.code='1300'",
+                "WHERE e.businessId=? AND e.date>=? AND e.date<? AND e.sourceType='PURCHASE_BILL' AND e.isReversed=0 AND a.code='1300'",
             arrayOf<Any?>(bizId, from, to)
         ).use { q -> if (q.moveToFirst()) purchases = q.getLong(0) }
         val cash = cashbookTotals(from, to).getOrThrow()
@@ -2350,8 +2458,12 @@ class BusinessOsRepository(
             "SELECT COALESCE(SUM(l.debitCents),0), COALESCE(SUM(l.creditCents),0) FROM journal_lines l " +
                 "JOIN journal_entries e ON e.id=l.entryId JOIN accounts a ON a.id=l.accountId " +
                 "WHERE e.businessId=? AND e.date>=? AND e.date<? AND a.category='ASSET' AND a.code>='1010' AND a.code<='1099' " +
-                "AND e.sourceType NOT IN ('TRANSFER','OPENING_BALANCE')",
-            arrayOf<Any?>(bizId, from, to)
+                "AND e.sourceType NOT IN ('TRANSFER','OPENING_BALANCE') " +
+                // A mistake voided within the same period never happened: leave out both the entry and its reversal.
+                "AND NOT EXISTS (SELECT 1 FROM journal_entries o WHERE o.businessId=e.businessId AND o.date>=? AND o.date<? AND o.id!=e.id AND (" +
+                "(e.sourceType='VOID_REVERSAL' AND o.sourceType!='VOID_REVERSAL' AND (e.sourceId=o.sourceId OR e.sourceId=o.id)) OR " +
+                "(e.sourceType!='VOID_REVERSAL' AND o.sourceType='VOID_REVERSAL' AND (o.sourceId=e.sourceId OR o.sourceId=e.id))))",
+            arrayOf<Any?>(bizId, from, to, from, to)
         ).use { q -> if (q.moveToFirst()) { d = q.getLong(0); c = q.getLong(1) } }
         CashbookTotals(Money(d), Money(c))
     }
@@ -2625,7 +2737,8 @@ class BusinessOsRepository(
         ).use { c ->
             while (c.moveToNext()) {
                 val pay = c.getString(4) == "SUPPLIER_PAYMENT"
-                rows.add(SupplierStatementRow(c.getString(0), c.getLong(1), c.getString(2), c.getString(3), if (pay) -c.getLong(5) else c.getLong(5)))
+                val less = pay || c.getString(4) == "VOID_REVERSAL"
+                rows.add(SupplierStatementRow(c.getString(0), c.getLong(1), c.getString(2), c.getString(3), if (less) -c.getLong(5) else c.getLong(5)))
             }
         }
         rows

@@ -29,6 +29,14 @@ object ListScanner {
         }
     }
 
+    /** A new item's name from a scanned line: quantities and prices go, sizes such as 100ml or 5 litre stay. */
+    fun nameFrom(line: String): String = line
+        .replace(Regex("(?i)\\b(\\d+(?:\\.\\d+)?)\\s*(ml|litres?|ltr|l|kg|g|cm|mm|m|ft)\\b"), "$1$2")
+        .split(Regex("\\s+"))
+        .filterNot { it.matches(Regex("(?i)(ksh?s?\\.?|sh\\.?|@|=|x|-)?[\\d.,]*(/-|/=|=|\\.|\\)|x|pcs|pc)?")) }
+        .joinToString(" ")
+        .trim()
+
     private fun words(s: String): List<String> =
         s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
 
