@@ -78,6 +78,7 @@ fun AccountingScreen(
     val entryDetail by viewModel.entryDetail.collectAsState()
     val statement by viewModel.statement.collectAsState()
     var statementSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    var editingSupplier by remember { mutableStateOf<com.example.businessos.data.local.entity.SupplierEntity?>(null) }
     var detailPeriodLabel by remember { mutableStateOf<String?>(null) }
     var cancelEntryId by remember { mutableStateOf<String?>(null) }
     var showCreateInvoiceDialog by remember { mutableStateOf(false) }
@@ -265,12 +266,14 @@ fun AccountingScreen(
     if (showFullReports) {
         val sess by viewModel.session.collectAsState()
         var bizName by remember { mutableStateOf("") }
+        val exportContext = androidx.compose.ui.platform.LocalContext.current
         LaunchedEffect(Unit) { bizName = runCatching { viewModel.businessName() }.getOrDefault("") }
         val garage = sess?.isGarageEnabled == true
         val shop = sess?.isShopEnabled != false
         com.example.businessos.ui.reports.ReportsCenter(
             engine = viewModel.reportEngine(), businessName = bizName,
             showShop = shop || !garage, showGarage = garage,
+            onExport = { from, to -> viewModel.exportBooks(exportContext, from, to) },
             onClose = { showFullReports = false }
         )
     }
@@ -311,7 +314,20 @@ fun AccountingScreen(
             supplier = fresh, rows = statement,
             onOpenEntry = { viewModel.openEntry(it) },
             onPay = { payingSupplier = fresh },
-            onDismiss = { statementSupplier = null }
+            onDismiss = { statementSupplier = null },
+            onEdit = { editingSupplier = fresh }
+        )
+    }
+
+    editingSupplier?.let { sup ->
+        com.example.businessos.ui.components.PartyForm(
+            supplier = true,
+            onDismiss = { editingSupplier = null },
+            initialName = sup.name, initialPhone = sup.phone,
+            initialTerms = com.example.businessos.data.model.PartyTerms(
+                sup.email, sup.payMethod, sup.payBank, sup.payNumber, sup.payAccount, sup.creditDays, com.example.businessos.data.model.Money(sup.creditLimitCents)
+            ),
+            onSave = { name, phone, terms -> viewModel.updateSupplier(sup.id, name, phone, terms); editingSupplier = null }
         )
     }
 

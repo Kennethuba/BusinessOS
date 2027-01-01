@@ -76,6 +76,8 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     var buying by remember { mutableStateOf<ItemEntity?>(null) }
     var historyOf by remember { mutableStateOf<ItemEntity?>(null) }
     var making by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf(false) }
+    var reordering by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(error, ok) {
@@ -120,6 +122,10 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
                     com.example.businessos.ui.components.Button(onClick = { purchasing = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(tr("New purchase (several items)", "Ununuzi mpya (bidhaa kadhaa)"))
                     }
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.example.businessos.ui.components.Button(onClick = { opening = true }, modifier = Modifier.weight(1f)) { Text(tr("Open a pack", "Fungua pakiti")) }
+                        com.example.businessos.ui.components.Button(onClick = { reordering = true }, modifier = Modifier.weight(1f)) { Text(tr("Reorder list", "Kuagiza")) }
+                    }
                 }
                 items(items, key = { it.id }) { item ->
                     Row(
@@ -147,6 +153,8 @@ fun StockScreen(viewModel: PosViewModel, onBack: () -> Unit, onStockCount: () ->
     if (showAdd) AddItemForm(viewModel) { showAdd = false }
     if (purchasing) NewPurchaseForm(viewModel) { purchasing = false }
     if (making) ProductionForm(viewModel, null) { making = false }
+    if (opening) OpenPackForm(viewModel) { opening = false }
+    if (reordering) ReorderForm(viewModel) { reordering = false }
     historyOf?.let { StockHistoryForm(it, viewModel) { historyOf = null } }
     buying?.let { BuyStockForm(it, sizesByItem[it.id].orEmpty(), viewModel) { buying = null } }
 }

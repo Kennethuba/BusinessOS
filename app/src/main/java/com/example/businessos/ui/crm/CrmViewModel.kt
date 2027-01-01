@@ -70,6 +70,13 @@ class CrmViewModel(
         }
     }
 
+    fun updateTerms(customerId: String, terms: com.example.businessos.data.model.PartyTerms) {
+        viewModelScope.launch {
+            _error.value = null
+            repository.updateCustomerTerms(customerId, terms).onSuccess { refresh() }.onFailure { _error.value = it.message }
+        }
+    }
+
     fun addNote(customerId: String, kind: String, text: String, dueAt: Long?, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             _error.value = null

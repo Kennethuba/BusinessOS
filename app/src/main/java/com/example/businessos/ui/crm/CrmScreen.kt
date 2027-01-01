@@ -217,6 +217,7 @@ private fun CustomerDetail(viewModel: CrmViewModel, c: CustomerEntity, row: CrmR
     var birthday by remember(c.id) { mutableStateOf(c.birthday) }
     var about by remember(c.id) { mutableStateOf(c.notes) }
     var saved by remember { mutableStateOf(false) }
+    var editingTerms by remember { mutableStateOf(false) }
     val parser = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false } }
 
     fun log(text: String) = viewModel.addNote(c.id, "MESSAGE", text, null)
@@ -233,6 +234,21 @@ private fun CustomerDetail(viewModel: CrmViewModel, c: CustomerEntity, row: CrmR
                         (if ((row?.lastBuyAt ?: 0L) > 0) tr("Last bought ${day(row!!.lastBuyAt)}. ", "Alinunua mwisho ${day(row!!.lastBuyAt)}. ") else "") +
                         (if (c.balanceCents > 0) tr("Owes ${Money(c.balanceCents).formatted}.", "Anadaiwa ${Money(c.balanceCents).formatted}.") else ""),
                     color = TextPrimary
+                )
+
+                Button(onClick = { editingTerms = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("Credit and payment terms", "Masharti ya deni na malipo"))
+                }
+                if (editingTerms) com.example.businessos.ui.components.PartyForm(
+                    supplier = false,
+                    termsOnly = true,
+                    onDismiss = { editingTerms = false },
+                    initialName = c.name, initialPhone = c.phone,
+                    initialTerms = com.example.businessos.data.model.PartyTerms(
+                        email, c.payMethod, c.payBank, c.payNumber, c.payAccount, c.creditDays, Money(c.creditLimitCents)
+                    ),
+                    // Name and phone are changed on the profile below; only the terms are saved here.
+                    onSave = { _, _, terms -> email = terms.email; viewModel.updateTerms(c.id, terms); editingTerms = false }
                 )
 
                 PickField(

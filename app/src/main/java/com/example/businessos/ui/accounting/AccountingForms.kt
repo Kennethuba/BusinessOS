@@ -532,7 +532,8 @@ fun SupplierStatementForm(
     rows: List<SupplierStatementRow>,
     onOpenEntry: (String) -> Unit,
     onPay: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit = {}
 ) {
     val sdf = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
     FullScreenForm(
@@ -541,6 +542,7 @@ fun SupplierStatementForm(
         text = {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (supplier.phone.isNotBlank()) Text(supplier.phone, color = TextSecondary)
+                TextButton(onClick = onEdit) { Text(tr("Edit details and terms", "Hariri maelezo")) }
                 Text(tr("You owe", "Unadaiwa"), color = TextSecondary, fontSize = 12.sp)
                 Text(Money(supplier.balanceCents).formatted, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, color = if (supplier.balanceCents > 0L) StatusRed else TextPrimary)
                 if (supplier.balanceCents > 0L) Button(onClick = onPay, modifier = Modifier.fillMaxWidth()) { Text(tr("Pay this supplier", "Lipa msambazaji huyu")) }

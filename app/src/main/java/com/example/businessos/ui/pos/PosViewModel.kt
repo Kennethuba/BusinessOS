@@ -90,6 +90,8 @@ class PosViewModel(
         }
     }
 
+    suspend fun reorderList(days: Int) = repository.reorderList(days)
+
     val customers: StateFlow<List<CustomerEntity>> = repository.observeCustomers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

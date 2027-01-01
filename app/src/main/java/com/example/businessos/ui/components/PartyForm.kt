@@ -121,18 +121,29 @@ fun PartyTermsFields(state: PartyTermsState, paying: Boolean) {
 fun PartyForm(
     supplier: Boolean,
     onDismiss: () -> Unit,
+    initialName: String = "",
+    initialPhone: String = "",
+    initialTerms: PartyTerms? = null,
+    termsOnly: Boolean = false,
     onSave: (name: String, phone: String, terms: PartyTerms) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    val terms = remember { PartyTermsState() }
+    var name by remember { mutableStateOf(initialName) }
+    var phone by remember { mutableStateOf(initialPhone) }
+    val terms = remember { PartyTermsState(initialTerms ?: PartyTerms()) }
     FullScreenForm(
         onDismissRequest = onDismiss,
-        title = { Text(if (supplier) tr("New supplier", "Msambazaji mpya") else tr("New customer", "Mteja mpya"), fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (initialTerms != null) tr("Edit details", "Hariri maelezo") else if (supplier) tr("New supplier", "Msambazaji mpya") else tr("New customer", "Mteja mpya"),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(if (supplier) tr("Supplier name", "Jina la msambazaji") else tr("Customer name", "Jina la mteja")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, singleLine = true, label = { Text(tr("Phone number", "Nambari ya simu")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                if (!termsOnly) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(if (supplier) tr("Supplier name", "Jina la msambazaji") else tr("Customer name", "Jina la mteja")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, singleLine = true, label = { Text(tr("Phone number", "Nambari ya simu")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                }
                 PartyTermsFields(terms, paying = supplier)
             }
         },

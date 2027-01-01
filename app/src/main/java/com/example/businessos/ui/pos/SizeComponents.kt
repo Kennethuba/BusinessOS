@@ -196,6 +196,22 @@ fun SizesEditor(
                 Text(tr("Add", "Ongeza"))
             }
         }
+        // A whole run at once, for example 38 to 45.
+        var from by remember { mutableStateOf("") }
+        var to by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(from, { from = it.filter { c -> c.isDigit() }.take(2) }, singleLine = true, label = { Text(tr("From", "Kutoka")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+            OutlinedTextField(to, { to = it.filter { c -> c.isDigit() }.take(2) }, singleLine = true, label = { Text(tr("To", "Hadi")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+            val a = from.toIntOrNull()
+            val b = to.toIntOrNull()
+            TextButton(enabled = a != null && b != null && b >= a && b - a <= 30, onClick = {
+                val added = (a!!..b!!).map { it.toString() }.filter { n -> rows.none { it.label == n } }.map { SizeRow(it) }
+                onChange((rows + added).sortedBy { it.label.toDoubleOrNull() ?: Double.MAX_VALUE })
+                from = ""; to = ""
+            }) { Text(tr("Add run", "Ongeza zote")) }
+        }
         rows.forEachIndexed { i, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(row.label, fontWeight = FontWeight.Bold, color = TextPrimary, modifier = Modifier.width(44.dp))

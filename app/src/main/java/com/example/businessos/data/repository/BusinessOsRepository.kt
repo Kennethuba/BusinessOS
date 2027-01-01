@@ -22,6 +22,9 @@ import java.util.UUID
 
 private const val DAY_MS = 86_400_000L
 
+/** One thing to order, quantities in milli-units. */
+data class ReorderLine(val name: String, val unit: String, val stock: Long, val order: Long)
+
 class BusinessOsRepository(
     val database: AppDatabase,
     private val authRepository: AuthRepository,
@@ -1417,6 +1420,84 @@ class BusinessOsRepository(
     }
 
     // ── Customer & Deni Operations ───────────────────────────────────────────
+
+    // ── Terms, reorder list and books export ──
+
+    suspend fun updateSupplierDetails(id: String, name: String, phone: String, t: com.example.businessos.data.model.PartyTerms): Result<Unit> = runCatching {
+        checkPermission(Permission.EDIT_STOCK)
+        require(name.isNotBlank()) { "Enter the supplier's name" }
+        val bizId = getActiveBusinessId()
+        val current = supplierDao.getSuppliers(bizId).firstOrNull { it.id == id } ?: throw IllegalArgumentException("Supplier not found")
+        supplierDao.updateSupplier(
+            current.copy(
+                name = name.trim(), phone = phone.trim(), email = t.email, payMethod = t.payMethod, payBank = t.payBank,
+                payNumber = t.payNumber, payAccount = t.payAccount, creditDays = t.creditDays, creditLimitCents = t.creditLimit.cents
+            )
+        )
+    }
+
+    suspend fun updateCustomerTerms(id: String, t: com.example.businessos.data.model.PartyTerms): Result<Unit> = runCatching {
+        checkPermission(Permission.CREATE_CUSTOMER)
+        val bizId = getActiveBusinessId()
+        val current = customerDao.getCustomerById(id, bizId) ?: throw IllegalArgumentException("Customer not found")
+        customerDao.updateCustomer(
+            current.copy(
+                email = t.email, payMethod = t.payMethod, payBank = t.payBank, payNumber = t.payNumber, payAccount = t.payAccount,
+                creditDays = t.creditDays, creditLimitCents = t.creditLimit.cents, updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** What to order so stock lasts [coverDays], judged by what left the shelf since it was last bought. */
+    suspend fun reorderList(coverDays: Int, now: Long = System.currentTimeMillis()): List<ReorderLine> {
+        val bizId = getActiveBusinessId()
+        val out = ArrayList<ReorderLine>()
+        database.openHelper.readableDatabase.query(
+            "SELECT i.name, i.unit, i.stockQty, i.lowStockThreshold, " +
+                "(SELECT MAX(createdAt) FROM stock_movements m WHERE m.itemId=i.id AND m.movementType='PURCHASE'), " +
+                "(SELECT MIN(createdAt) FROM stock_movements m WHERE m.itemId=i.id), i.id FROM items i WHERE i.businessId=? AND i.isActive=1 ORDER BY i.name",
+            arrayOf<Any?>(bizId)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val first = if (c.isNull(5)) now else c.getLong(5)
+                // At least two weeks of history where there is that much, so one busy day does not mislead.
+                val since = maxOf(first, minOf(if (c.isNull(4)) first else c.getLong(4), now - 14 * DAY_MS))
+                var sold = 0L
+                database.openHelper.readableDatabase.query(
+                    "SELECT COALESCE(-SUM(quantityDelta),0) FROM stock_movements WHERE itemId=? AND createdAt>=? AND " +
+                        "movementType IN ('SALE','RETURN','VOID_SALE','JOB_PART','VOID_JOB','PRODUCTION_USED')",
+                    arrayOf<Any?>(c.getString(6), since)
+                ).use { m -> if (m.moveToFirst()) sold = m.getLong(0) }
+                val days = maxOf(1L, (now - since + DAY_MS - 1) / DAY_MS)
+                val order = com.example.businessos.util.Reorder.suggest(c.getLong(2), c.getLong(3), sold, days, coverDays)
+                if (order > 0) out.add(ReorderLine(c.getString(0), c.getString(1), c.getLong(2), order))
+            }
+        }
+        return out
+    }
+
+    /** Every entry in the books as a spreadsheet, for an accountant. Owner and manager only. */
+    suspend fun booksCsv(from: Long, to: Long): Result<String> = runCatching {
+        checkPermission(Permission.VOID_RECORD)
+        val bizId = getActiveBusinessId()
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        buildString {
+            appendLine(com.example.businessos.util.csvLine("Date", "Entry", "Description", "Account", "Account name", "Debit (KSh)", "Credit (KSh)"))
+            database.openHelper.readableDatabase.query(
+                "SELECT e.date, e.id, e.description, a.code, a.name, l.debitCents, l.creditCents FROM journal_lines l " +
+                    "JOIN journal_entries e ON e.id=l.entryId JOIN accounts a ON a.id=l.accountId " +
+                    "WHERE e.businessId=? AND e.date>=? AND e.date<? ORDER BY e.date, e.id",
+                arrayOf<Any?>(bizId, from, to)
+            ).use { c ->
+                while (c.moveToNext()) appendLine(
+                    com.example.businessos.util.csvLine(
+                        day.format(java.util.Date(c.getLong(0))), c.getString(1).take(8), c.getString(2), c.getString(3), c.getString(4),
+                        Money(c.getLong(5)).toFormattedDouble(), Money(c.getLong(6)).toFormattedDouble()
+                    )
+                )
+            }
+        }
+    }
 
     // ── Counselling practice ──
 

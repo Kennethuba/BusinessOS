@@ -41,7 +41,7 @@ private val PERIODS = listOf(
  * The headline summary stays at the top whichever report is open.
  */
 @Composable
-fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean, showGarage: Boolean, onClose: () -> Unit) {
+fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean, showGarage: Boolean, onClose: () -> Unit, onExport: ((Long, Long) -> Unit)? = null) {
     val context = LocalContext.current
     var period by remember { mutableStateOf("month") }
     var fromText by remember { mutableStateOf("") }
@@ -104,6 +104,11 @@ fun ReportsCenter(engine: ReportEngine, businessName: String, showShop: Boolean,
                     }
                 }
                 error?.let { Text(it, color = StatusRed) }
+                if (onExport != null) range?.let { r ->
+                    Button(onClick = { onExport(r.first, r.second) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("Send books to accountant (Excel)", "Tuma vitabu kwa mhasibu"))
+                    }
+                }
 
                 summary?.let { s ->
                     Card(modifier = Modifier.fillMaxWidth()) {

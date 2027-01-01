@@ -170,6 +170,27 @@ class LedgerInvariantTest {
     }
 
     @Test
+    fun reorderListOpeningAPackAndTheBooksExport() = runBlocking {
+        val bulk = repo.createItem("Soap 5L", Money(100_000), Money(90_000), costPrice = Money(50_000), initialStock = 2_000L).getOrThrow()
+        val cup = repo.createItem("Soap cup", Money(5_000), Money(4_000)).getOrThrow()
+
+        // Opening one pack into 20 cups carries the pack's cost across.
+        repo.recordProduction(cup.id, null, 20_000L, listOf(MakeLine(bulk.id, null, 1_000L)), emptyList(), emptyList(), "1010", "Opened pack").getOrThrow()
+        assertEquals(1_000L, scalar("SELECT stockQty FROM items WHERE id='${bulk.id}'"))
+        assertEquals(20_000L, scalar("SELECT stockQty FROM items WHERE id='${cup.id}'"))
+        assertEquals(2_500L, scalar("SELECT costPriceCents FROM items WHERE id='${cup.id}'"))
+
+        repo.recordSale(null, null, listOf(SaleLineItem(cup.id, "Soap cup", 14_000L, Money(5_000))), paymentMethod = PaymentMethod.CASH).getOrThrow()
+        val order = repo.reorderList(5).single { it.name == "Soap cup" }
+        assertTrue(order.order > 0)
+
+        val csv = repo.booksCsv(0L, Long.MAX_VALUE).getOrThrow()
+        assertTrue(csv.startsWith("\"Date\""))
+        assertTrue(csv.contains("700.00"))
+        assertBooksBalance()
+    }
+
+    @Test
     fun theDayCountIsKept() = runBlocking {
         assertTrue(repo.saveDayCount(null, null).isFailure)
         repo.saveDayCount(Money(99_000), null).getOrThrow()

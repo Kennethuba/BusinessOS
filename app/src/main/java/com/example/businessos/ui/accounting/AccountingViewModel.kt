@@ -336,6 +336,32 @@ class AccountingViewModel(
         }
     }
 
+    fun updateSupplier(id: String, name: String, phone: String, terms: com.example.businessos.data.model.PartyTerms) {
+        viewModelScope.launch {
+            repository.updateSupplierDetails(id, name, phone, terms)
+                .onSuccess { _userMessage.value = AppLanguageManager.tr("Saved", "Imehifadhiwa") }
+                .onFailure { _userMessage.value = it.message ?: "Could not save" }
+        }
+    }
+
+    /** Writes the books for a period to a spreadsheet file and opens the share sheet. */
+    fun exportBooks(context: android.content.Context, from: Long, to: Long) {
+        viewModelScope.launch {
+            repository.booksCsv(from, to).mapCatching { csv ->
+                val dir = java.io.File(context.cacheDir, "receipts").apply { mkdirs() }
+                val file = java.io.File(dir, "books.csv").apply { writeText(csv) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newRawUri("", uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { _userMessage.value = it.message ?: "Could not export" }
+        }
+    }
+
     fun createSupplier(name: String, phone: String, terms: com.example.businessos.data.model.PartyTerms) {
         viewModelScope.launch {
             val res = repository.createSupplier(name, phone, null, terms)
