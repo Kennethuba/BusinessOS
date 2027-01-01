@@ -1268,6 +1268,10 @@ class BusinessOsRepository(
 
     // ── Customer & Deni Operations ───────────────────────────────────────────
 
+    // ── Counselling practice ──
+
+    fun practice() = com.example.businessos.data.practice.PracticeRepository(database, this)
+
     // ── Customer relations (CRM) ──
 
     fun crmEngine() = com.example.businessos.ui.crm.CrmEngine(database) { getActiveBusinessId() }
@@ -2111,6 +2115,22 @@ class BusinessOsRepository(
                     )
                 )
             }
+        }
+    }
+
+    /** Gives a client back money they paid in advance. */
+    suspend fun refundClient(customerId: String, amount: Money, method: PaymentMethod): Result<Unit> = runCatching {
+        checkPermission(Permission.VOID_RECORD)
+        val bizId = getActiveBusinessId()
+        database.withTransaction {
+            val client = customerDao.getCustomerById(customerId, bizId) ?: throw IllegalArgumentException("Client not found")
+            val money = accountDao.getAccountByCode(receiptAccountCode(method), bizId) ?: throw IllegalStateException("Payment account missing")
+            val owed = accountDao.getAccountByCode("1200", bizId) ?: throw IllegalStateException("Receivable account missing")
+            customerDao.updateBalanceCents(customerId, bizId, amount.cents)
+            postJournalEntry(
+                bizId, System.currentTimeMillis(), "Refund to ${client.name}", JournalSourceType.CUSTOMER_PAYMENT, customerId, BusinessSide.SHOP,
+                listOf(JournalLineItem(owed.id, owed.code, owed.name, debit = amount), JournalLineItem(money.id, money.code, money.name, credit = amount))
+            )
         }
     }
 

@@ -9,7 +9,7 @@ import com.example.businessos.ui.theme.AccentTheme
 import java.io.File
 
 /** What kind of business this company is. Used only to suggest categories and units. */
-enum class BusinessKind { GENERAL, GARAGE, STALL }
+enum class BusinessKind { GENERAL, GARAGE, STALL, PRACTICE }
 
 /** A company logo kept as a small picture file on the phone. */
 object CompanyLogo {

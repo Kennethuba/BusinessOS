@@ -140,6 +140,12 @@ fun SetupWizardScreen(
                         checked = kind == BusinessKind.STALL,
                         onCheckedChange = { kind = BusinessKind.STALL }
                     )
+                    ModuleChoiceRow(
+                        title = AppLanguageManager.tr("Counselling practice", "Kliniki ya ushauri"),
+                        description = AppLanguageManager.tr("Diary, sessions, client payments, books and gifts", "Ratiba, vipindi, malipo ya wateja, vitabu na zawadi"),
+                        checked = kind == BusinessKind.PRACTICE,
+                        onCheckedChange = { kind = BusinessKind.PRACTICE }
+                    )
                     OutlinedButton(
                         onClick = { logoPicker.launch("image/*") },
                         modifier = Modifier.fillMaxWidth()
@@ -198,6 +204,7 @@ fun SetupWizardScreen(
                                 name = name,
                                 isShopEnabled = kind == BusinessKind.STALL,
                                 isGarageEnabled = kind == BusinessKind.GARAGE,
+                                isPracticeEnabled = kind == BusinessKind.PRACTICE,
                                 openingCash = cash ?: Money.ZERO,
                                 openingMpesa = mpesa ?: Money.ZERO
                             ) { newId ->
@@ -229,6 +236,9 @@ fun SetupWizardScreen(
                         if (kind == BusinessKind.STALL) {
                             add(AppLanguageManager.tr("Add your leather, soles and goods under Stock", "Ongeza ngozi, soli na bidhaa kwenye Akiba"))
                             add(AppLanguageManager.tr("Make your first sale", "Fanya mauzo ya kwanza"))
+                        } else if (kind == BusinessKind.PRACTICE) {
+                            add(AppLanguageManager.tr("Set your usual session fee under More, then Practice settings", "Weka ada ya kawaida ya kipindi chini ya Zaidi"))
+                            add(AppLanguageManager.tr("Add a client and book their first session", "Ongeza mteja na uweke kipindi cha kwanza"))
                         } else {
                             add(AppLanguageManager.tr("Add your spare parts under Spare parts", "Ongeza vipuri kwenye Vipuri"))
                             add(AppLanguageManager.tr("Create your first job order", "Unda kazi ya kwanza"))

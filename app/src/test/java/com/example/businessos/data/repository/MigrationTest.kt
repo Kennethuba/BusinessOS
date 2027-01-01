@@ -146,4 +146,19 @@ class MigrationTest {
 
     private fun colOf(db: SupportSQLiteDatabase, table: String, col: String): List<String> =
         shape(db, table).filter { it.startsWith("col $col ") }.also { assertEquals("missing $table.$col", 1, it.size) }
+
+    @Test
+    fun v6ToV7AddsThePracticeTypeAndDiaryAsRoomExpects() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        val db = openScratch()
+        db.execSQL("CREATE TABLE businesses(id TEXT NOT NULL PRIMARY KEY)")
+        db.execSQL("INSERT INTO businesses(id) VALUES('b1')")
+        AppDatabase.MIGRATION_6_7.migrate(db)
+        assertEquals(colOf(roomDb, "businesses", "isPracticeEnabled"), colOf(db, "businesses", "isPracticeEnabled"))
+        assertEquals(shape(roomDb, "appointments"), shape(db, "appointments"))
+        db.close()
+        room.close()
+    }
 }

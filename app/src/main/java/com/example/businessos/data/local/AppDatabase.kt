@@ -42,13 +42,16 @@ import com.example.businessos.data.local.entity.*
         ProductionEntity::class,
         ProductionLineEntity::class,
         ProductionCostEntity::class,
-        com.example.businessos.data.local.entity.CustomerNoteEntity::class
+        com.example.businessos.data.local.entity.CustomerNoteEntity::class,
+        com.example.businessos.data.local.entity.AppointmentEntity::class
     ],
     version = AppDatabase.SCHEMA_VERSION,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun appointmentDao(): com.example.businessos.data.local.dao.AppointmentDao
+
     abstract fun userDao(): UserDao
     abstract fun businessDao(): BusinessDao
     abstract fun businessMemberDao(): BusinessMemberDao
@@ -78,7 +81,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
@@ -161,6 +164,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 -> v7: the counselling practice business type and its diary. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `businesses` ADD COLUMN `isPracticeEnabled` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `appointments` (`id` TEXT NOT NULL, `businessId` TEXT NOT NULL, `customerId` TEXT, `title` TEXT NOT NULL, `startAt` INTEGER NOT NULL, `endAt` INTEGER NOT NULL, `isBlock` INTEGER NOT NULL, `isOnline` INTEGER NOT NULL, `feeCents` INTEGER NOT NULL, `status` TEXT NOT NULL, `invoiceId` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`businessId`) REFERENCES `businesses`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_businessId` ON `appointments` (`businessId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_customerId` ON `appointments` (`customerId`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -171,7 +184,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance

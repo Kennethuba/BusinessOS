@@ -137,7 +137,17 @@ fun NavGraph(
         // Business Home Dashboard
         composable(Screen.BusinessHome.route) {
             val homeViewModel: HomeViewModel = viewModel(factory = viewModelFactory)
-            AppShell(
+            val business by homeViewModel.currentBusiness.collectAsState()
+            val signedIn by homeViewModel.session.collectAsState()
+            if (signedIn?.isPracticeEnabled == true || business?.isPracticeEnabled == true) {
+                val practiceViewModel: com.example.businessos.ui.practice.PracticeViewModel = viewModel(factory = viewModelFactory)
+                com.example.businessos.ui.practice.PracticeShell(
+                    viewModel = practiceViewModel,
+                    homeViewModel = homeViewModel,
+                    onSwitchCompany = { navController.navigate(Screen.WorkspaceSwitcher.route) },
+                    onNavigate = { navController.navigate(it.route) }
+                )
+            } else AppShell(
                 viewModel = homeViewModel,
                 onSwitchCompany = { navController.navigate(Screen.WorkspaceSwitcher.route) },
                 onNavigateToPos = { navController.navigate(Screen.Pos.route) },

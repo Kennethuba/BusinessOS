@@ -53,6 +53,7 @@ class WorkspaceViewModel(
         isGarageEnabled: Boolean,
         openingCash: Money = Money.ZERO,
         openingMpesa: Money = Money.ZERO,
+        isPracticeEnabled: Boolean = false,
         onSuccess: (String) -> Unit
     ) {
         if (name.isBlank()) {
@@ -67,7 +68,8 @@ class WorkspaceViewModel(
                 isShopEnabled = isShopEnabled,
                 isGarageEnabled = isGarageEnabled,
                 openingCash = openingCash,
-                openingMpesa = openingMpesa
+                openingMpesa = openingMpesa,
+                isPracticeEnabled = isPracticeEnabled
             )
             _isCreating.value = false
             result.onSuccess {

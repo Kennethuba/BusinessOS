@@ -171,9 +171,10 @@ fun AddItemForm(viewModel: PosViewModel, initialName: String = "", onClose: () -
     var sizeRows by remember { mutableStateOf(listOf<SizeRow>()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val sessionNow by viewModel.session.collectAsState()
-    val kind = if (sessionNow?.isGarageEnabled == true && sessionNow?.isShopEnabled != true)
+    val kind = if (sessionNow?.isPracticeEnabled == true) com.example.businessos.util.BusinessKind.PRACTICE else if (sessionNow?.isGarageEnabled == true && sessionNow?.isShopEnabled != true)
         com.example.businessos.util.BusinessKind.GARAGE else com.example.businessos.util.BusinessKind.STALL
     val categories = when (kind) {
+        com.example.businessos.util.BusinessKind.PRACTICE -> listOf(tr("Books", "Vitabu"), tr("Gifts", "Zawadi"))
         com.example.businessos.util.BusinessKind.STALL -> listOf(
             tr("Leather", "Ngozi"), tr("Soles", "Soli"), tr("Shoes", "Viatu"), tr("Belts", "Mikanda"),
             tr("Bags", "Mikoba"), tr("Thread and glue", "Uzi na gundi"), tr("Dye and polish", "Rangi na kiwi")

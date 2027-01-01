@@ -163,9 +163,12 @@ fun BusinessCard(
 ) {
     val isGarage = business.isGarageEnabled && !business.isShopEnabled
     val barColor = if (isGarage) com.example.businessos.ui.theme.LeatherBrown else com.example.businessos.ui.theme.LeatherOrange
-    val tagline = if (isGarage) AppLanguageManager.tr("Cars. Skills. A smoother day.", "Magari. Ujuzi. Siku nyepesi.")
+    val isPractice = business.isPracticeEnabled
+    val tagline = if (isPractice) AppLanguageManager.tr("Your diary and your books.", "Ratiba yako na vitabu vyako.")
+        else if (isGarage) AppLanguageManager.tr("Cars. Skills. A smoother day.", "Magari. Ujuzi. Siku nyepesi.")
         else AppLanguageManager.tr("From craft to customers.", "Kutoka ufundi hadi wateja.")
-    val subline = if (isGarage) AppLanguageManager.tr("Keep them moving.", "Yaendelee kutembea.")
+    val subline = if (isPractice) AppLanguageManager.tr("Every session accounted for.", "Kila kipindi kinahesabiwa.")
+        else if (isGarage) AppLanguageManager.tr("Keep them moving.", "Yaendelee kutembea.")
         else AppLanguageManager.tr("Make it count.", "Fanya ihesabike.")
     com.example.businessos.ui.warm.WarmCard(Modifier.clickable { onClick() }) {
         Column {
@@ -175,7 +178,7 @@ fun BusinessCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(business.name, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, color = com.example.businessos.ui.theme.CreamText, maxLines = 1)
-                    Text(if (isGarage) AppLanguageManager.tr("Auto garage", "Gereji") else AppLanguageManager.tr("Leather shop", "Duka la ngozi"), fontSize = 13.sp, color = com.example.businessos.ui.theme.CreamText.copy(alpha = 0.8f))
+                    Text(if (isPractice) AppLanguageManager.tr("Counselling practice", "Kliniki ya ushauri") else if (isGarage) AppLanguageManager.tr("Auto garage", "Gereji") else AppLanguageManager.tr("Leather shop", "Duka la ngozi"), fontSize = 13.sp, color = com.example.businessos.ui.theme.CreamText.copy(alpha = 0.8f))
                 }
                 com.example.businessos.ui.components.BusinessLogo(business.id, size = 36.dp)
             }

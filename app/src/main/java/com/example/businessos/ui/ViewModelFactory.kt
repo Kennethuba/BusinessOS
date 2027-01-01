@@ -60,6 +60,9 @@ class ViewModelFactory(
             modelClass.isAssignableFrom(com.example.businessos.ui.receipts.ReceiptsViewModel::class.java) -> {
                 com.example.businessos.ui.receipts.ReceiptsViewModel(businessRepository) as T
             }
+            modelClass.isAssignableFrom(com.example.businessos.ui.practice.PracticeViewModel::class.java) -> {
+                com.example.businessos.ui.practice.PracticeViewModel(authRepository, businessRepository) as T
+            }
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

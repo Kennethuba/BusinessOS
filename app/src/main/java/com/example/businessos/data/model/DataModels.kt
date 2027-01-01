@@ -41,6 +41,7 @@ data class CurrentUserSession(
     val activeBusinessName: String? = null,
     val isShopEnabled: Boolean = true,
     val isGarageEnabled: Boolean = false,
+    val isPracticeEnabled: Boolean = false,
     val isDemo: Boolean = false
 )
 

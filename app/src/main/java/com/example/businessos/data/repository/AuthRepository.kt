@@ -178,6 +178,7 @@ class AuthRepository(
             activeBusinessName = business?.name,
             isShopEnabled = business?.isShopEnabled ?: true,
             isGarageEnabled = business?.isGarageEnabled ?: false,
+            isPracticeEnabled = business?.isPracticeEnabled ?: false,
             isDemo = business?.isDemo ?: false
         )
     }
@@ -200,6 +201,7 @@ class AuthRepository(
             activeBusinessName = business.name,
             isShopEnabled = business.isShopEnabled,
             isGarageEnabled = business.isGarageEnabled,
+            isPracticeEnabled = business.isPracticeEnabled,
             isDemo = business.isDemo
         )
         persist()
@@ -217,7 +219,8 @@ class AuthRepository(
         isGarageEnabled: Boolean = false,
         isDemo: Boolean = false,
         openingCash: Money = Money.ZERO,
-        openingMpesa: Money = Money.ZERO
+        openingMpesa: Money = Money.ZERO,
+        isPracticeEnabled: Boolean = false
     ): Result<BusinessEntity> {
         if (openingCash < Money.ZERO || openingMpesa < Money.ZERO) {
             return Result.failure(IllegalArgumentException("Opening balances cannot be negative"))
@@ -233,6 +236,7 @@ class AuthRepository(
             receiptFooter = "",
             isShopEnabled = isShopEnabled,
             isGarageEnabled = isGarageEnabled,
+            isPracticeEnabled = isPracticeEnabled,
             isDemo = isDemo,
             allowNegativeStock = false,
             ownerId = current.userId,
