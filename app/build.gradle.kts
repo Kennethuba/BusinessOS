@@ -20,7 +20,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.businessos"
+        // The permanent name goes with the private signing key: builds made without the key keep the old test name.
+        applicationId = if (System.getenv("BUSINESSOS_KEYSTORE") != null) "ke.co.wamiatu.businessos" else "com.example.businessos"
         minSdk = 26
         targetSdk = 35
         // CI sets GITHUB_RUN_NUMBER, so every build is newer than the one before and phones accept it as an update.
@@ -55,8 +56,8 @@ android {
             create("release") {
                 storeFile = file(keystorePath)
                 storePassword = System.getenv("BUSINESSOS_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("BUSINESSOS_KEY_ALIAS")
-                keyPassword = System.getenv("BUSINESSOS_KEY_PASSWORD")
+                keyAlias = System.getenv("BUSINESSOS_KEY_ALIAS") ?: "businessos"
+                keyPassword = System.getenv("BUSINESSOS_KEY_PASSWORD") ?: System.getenv("BUSINESSOS_KEYSTORE_PASSWORD")
             }
         }
     }

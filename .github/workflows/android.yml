@@ -25,6 +25,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      # The private key lives only in the repository's secrets, and is used only on the release branches.
+      - name: Load the signing key
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/redesign' || github.ref == 'refs/heads/main')
+        env:
+          KEY_B64: ${{ secrets.BUSINESSOS_KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.BUSINESSOS_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEY_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "BUSINESSOS_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "BUSINESSOS_KEYSTORE_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          fi
+
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
@@ -45,12 +58,20 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Publish update for the app
-        if: success() && github.event_name == 'push' && (github.ref == 'refs/heads/redesign' || github.ref == 'refs/heads/main')
+        if: success() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/redesign' || github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk BusinessOS.apk
+          # With the private key: the proper release build. Without it: the test build, as before.
+          if [ -n "$BUSINESSOS_KEYSTORE" ]; then
+            cp app/build/outputs/apk/release/app-release.apk BusinessOS.apk
+            "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)" verify BusinessOS.apk
+            notes="BusinessOS now has its own signing key. This installs as a new app beside the old one: back up in the old app, restore in the new one, check your figures, then remove the old one."
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk BusinessOS.apk
+            notes="$(git log -1 --pretty=%s)"
+          fi
           gh release create "build-${{ github.run_number }}" BusinessOS.apk \
             --title "Build ${{ github.run_number }}" \
-            --notes "$(git log -1 --pretty=%s)" \
+            --notes "$notes" \
             --target "${{ github.sha }}" --latest
