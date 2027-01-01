@@ -9,6 +9,8 @@ import com.example.businessos.data.repository.BusinessOsRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import com.example.businessos.data.model.PaymentMethod
+import kotlinx.coroutines.launch
 
 class ReceiptsViewModel(private val repository: BusinessOsRepository) : ViewModel() {
 
@@ -21,4 +23,10 @@ class ReceiptsViewModel(private val repository: BusinessOsRepository) : ViewMode
     suspend fun saleItems(saleId: String): List<SaleItemEntity> = repository.getSaleItems(saleId)
 
     suspend fun businessName(): String = repository.businessName()
+
+    suspend fun returnedQuantities(saleId: String): Map<String, Long> = repository.returnedQuantities(saleId)
+
+    fun returnSale(saleId: String, quantities: Map<String, Long>, method: PaymentMethod, reason: String, done: (Result<SaleEntity>) -> Unit) {
+        viewModelScope.launch { done(repository.returnSale(saleId, quantities, method, reason)) }
+    }
 }

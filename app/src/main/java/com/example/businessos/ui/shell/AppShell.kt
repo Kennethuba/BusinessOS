@@ -175,55 +175,13 @@ fun AppShell(
     onNavigateToProfile: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var backupMessage by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var pendingRestore by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null) }
     val restorePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) pendingRestore = uri }
-    pendingRestore?.let { uri ->
-        FullScreenForm(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text(AppLanguageManager.tr("Restore a backup", "Rudisha nakala"), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(AppLanguageManager.tr(
-                    "This replaces all data on this phone with the backup. The file is checked first, and your current data is kept if anything goes wrong. The app will restart.",
-                    "Hii inabadilisha data yote kwenye simu hii na nakala. Faili hukaguliwa kwanza, na data yako ya sasa hubaki ikiwa kuna tatizo. Programu itaanza upya."
-                ))
-            },
-            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text(AppLanguageManager.tr("Cancel", "Ghairi")) } },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingRestore = null
-                    // Copying a database can take seconds: do it off the main thread so the app never freezes.
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                        val r = BackupRestoreHelper.restoreDatabaseFromUri(context, uri)
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            when (r) {
-                                is BackupRestoreHelper.RestoreResult.Success -> {
-                                    (context.applicationContext as com.example.businessos.BusinessOsApplication).authRepository.logout()
-                                    BackupRestoreHelper.restartApp(context)
-                                }
-                                // The database was closed to try the restore, so start fresh with the old data.
-                                is BackupRestoreHelper.RestoreResult.RolledBack -> {
-                                    android.widget.Toast.makeText(context, r.reason, android.widget.Toast.LENGTH_LONG).show()
-                                    BackupRestoreHelper.restartApp(context)
-                                }
-                                is BackupRestoreHelper.RestoreResult.Failure -> backupMessage = r.reason
-                            }
-                        }
-                    }
-                }) { Text(AppLanguageManager.tr("Restore", "Rudisha")) }
-            }
-        )
-    }
-    backupMessage?.let { msg ->
-        FullScreenForm(
-            onDismissRequest = { backupMessage = null },
-            title = { Text(AppLanguageManager.tr("Backup", "Nakala"), fontWeight = FontWeight.Bold) },
-            text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { backupMessage = null }) { Text("OK") } }
-        )
-    }
+    pendingRestore?.let { uri -> com.example.businessos.ui.components.RestoreForm(uri) { pendingRestore = null } }
+    var showBackup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showBackup) com.example.businessos.ui.components.BackupForm { showBackup = false }
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -739,7 +697,7 @@ fun AppShell(
                             if (can(Permission.BACKUP_RESTORE)) {
                                 add(Entry(AppLanguageManager.tr("Backup", "Hifadhi nakala"), AppLanguageManager.tr("Save a copy of your data", "Hifadhi nakala ya data"), Icons.Default.CloudUpload) {
                                     val app = context.applicationContext as com.example.businessos.BusinessOsApplication
-                                    BackupRestoreHelper.exportDatabaseBackup(context, app.database)?.let { backupMessage = it }
+                                    showBackup = true
                                 })
                                 add(Entry(AppLanguageManager.tr("Restore", "Rudisha nakala"), AppLanguageManager.tr("Replace data with a backup file", "Badilisha data na nakala"), Icons.Default.CloudUpload) {
                                     restorePicker.launch(arrayOf("*/*"))

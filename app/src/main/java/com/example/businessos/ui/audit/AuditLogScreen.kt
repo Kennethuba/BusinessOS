@@ -387,6 +387,8 @@ fun actionTypeColor(type: ActionType): Color = when (type) {
     ActionType.STOCK_ADJUSTED -> com.example.businessos.ui.theme.StatusBlue // Blue
     ActionType.WAGE_PAID      -> Color(0xFF10B981) // Green
     ActionType.ROLE_CHANGED   -> Color(0xFF8B5CF6) // Purple
+    ActionType.SALE_RETURNED  -> Color(0xFFF59E0B)
+    ActionType.DAY_CLOSED     -> Color(0xFF10B981)
 }
 
 fun actionTypeIcon(type: ActionType) = when (type) {
@@ -398,4 +400,6 @@ fun actionTypeIcon(type: ActionType) = when (type) {
     ActionType.STOCK_ADJUSTED -> Icons.Filled.Inventory
     ActionType.WAGE_PAID      -> Icons.Filled.Payments
     ActionType.ROLE_CHANGED   -> Icons.Filled.AdminPanelSettings
+    ActionType.SALE_RETURNED  -> Icons.Filled.Inventory
+    ActionType.DAY_CLOSED     -> Icons.Filled.Payments
 }

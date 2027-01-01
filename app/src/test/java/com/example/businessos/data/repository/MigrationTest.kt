@@ -161,4 +161,17 @@ class MigrationTest {
         db.close()
         room.close()
     }
+
+    @Test
+    fun v7ToV8LinksAReturnToItsSale() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val room = androidx.room.Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val roomDb = room.openHelper.writableDatabase
+        val db = openScratch()
+        db.execSQL("CREATE TABLE sales(id TEXT NOT NULL PRIMARY KEY)")
+        AppDatabase.MIGRATION_7_8.migrate(db)
+        assertEquals(colOf(roomDb, "sales", "returnOfSaleId"), colOf(db, "sales", "returnOfSaleId"))
+        db.close()
+        room.close()
+    }
 }

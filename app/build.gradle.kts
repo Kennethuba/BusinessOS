@@ -28,6 +28,9 @@ android {
         versionCode = build
         versionName = "1.0.$build"
 
+        // Phones are ARM. Leaving out the emulator (x86) copies of the text reader makes the download much smaller.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         javaCompileOptions {

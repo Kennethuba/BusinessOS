@@ -283,9 +283,7 @@ fun PracticeShell(
                         Wide(tr("Company profile", "Wasifu wa kampuni")) { onNavigate(Screen.CompanyProfile) }
                         Wide(tr("Users", "Wafanyakazi")) { onNavigate(Screen.StaffManagement) }
                         Wide(tr("Activity log", "Kumbukumbu")) { onNavigate(Screen.AuditLog) }
-                        Wide(tr("Back up", "Hifadhi nakala")) {
-                            BackupRestoreHelper.exportDatabaseBackup(context, app.database)?.let { viewModel.message.value = it }
-                        }
+                        Wide(tr("Back up", "Hifadhi nakala")) { form = "BACKUP" }
                         Wide(tr("Restore a backup", "Rudisha nakala")) { pickBackup.launch(arrayOf("*/*")) }
                     }
                     Wide(tr("Sign-in security", "Usalama")) { onNavigate(Screen.Security) }
@@ -315,6 +313,7 @@ fun PracticeShell(
         "PAY" -> PaymentForm(viewModel, clientId) { form = null }
         "CLIENT" -> ClientForm(viewModel, { form = null }) { form = null; clientId = it.id }
         "UPDATE" -> UpdateForm(onClose = { form = null })
+        "BACKUP" -> com.example.businessos.ui.components.BackupForm { form = null }
         "OFFER_UPDATE" -> PracticeForm(tr("Update available", "Sasisho linapatikana"), { form = null }) {
             Text(tr("A new version of the app is ready. Your data stays on the phone.", "Toleo jipya liko tayari."))
             Wide(tr("Update now", "Sasisha sasa")) { form = "UPDATE" }
@@ -345,24 +344,7 @@ fun PracticeShell(
         SessionForm(viewModel, settings, shown) { openId = null }
     }
 
-    restore?.let { uri ->
-        PracticeForm(tr("Restore a backup", "Rudisha nakala"), { restore = null }, tr("Restore", "Rudisha"), {
-            restore = null
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { BackupRestoreHelper.restoreDatabaseFromUri(context, uri) }
-                when (result) {
-                    is BackupRestoreHelper.RestoreResult.Success -> { app.authRepository.logout(); BackupRestoreHelper.restartApp(context) }
-                    is BackupRestoreHelper.RestoreResult.RolledBack -> {
-                        android.widget.Toast.makeText(context, result.reason, android.widget.Toast.LENGTH_LONG).show()
-                        BackupRestoreHelper.restartApp(context)
-                    }
-                    is BackupRestoreHelper.RestoreResult.Failure -> viewModel.message.value = result.reason
-                }
-            }
-        }) {
-            Text(tr("This replaces all data on this phone with the backup. The app will restart.", "Hii inabadilisha data yote. Programu itaanza upya."))
-        }
-    }
+    restore?.let { uri -> com.example.businessos.ui.components.RestoreForm(uri) { restore = null } }
 
     message?.let { text ->
         PracticeForm(tr("Please note", "Tafadhali"), { viewModel.message.value = null }, "OK", { viewModel.message.value = null }) { Text(text) }

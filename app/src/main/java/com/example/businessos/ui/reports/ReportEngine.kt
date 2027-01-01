@@ -62,7 +62,7 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
 
     fun summary(from: Long, to: Long): ReportSummary {
         val biz = businessId()
-        val sales = one("SELECT COUNT(*), COALESCE(SUM(totalCents),0) FROM sales WHERE businessId=? AND isVoided=0 AND createdAt>=? AND createdAt<?", biz, from, to)
+        val sales = one("SELECT COALESCE(SUM(CASE WHEN returnOfSaleId IS NULL THEN 1 ELSE 0 END),0), COALESCE(SUM(totalCents),0) FROM sales WHERE businessId=? AND isVoided=0 AND createdAt>=? AND createdAt<?", biz, from, to)
         val pl = rows(PL_SQL, biz, from, to)
         var income = 0L; var direct = 0L; var opex = 0L
         for (r in pl) {
@@ -286,7 +286,7 @@ class ReportEngine(private val database: AppDatabase, private val businessId: ()
                 val take = minOf(remaining, inv[2].toLong())
                 put(c[1], inv[0], inv[1].toLong(), take); remaining -= take
             }
-            for (sale in rows("SELECT saleNumber, createdAt, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0 ORDER BY createdAt DESC", biz, c[0])) {
+            for (sale in rows("SELECT saleNumber, createdAt, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0 AND totalCents>0 ORDER BY createdAt DESC", biz, c[0])) {
                 if (remaining <= 0L) break
                 val take = minOf(remaining, sale[2].toLong())
                 put(c[1], sale[0], sale[1].toLong(), take); remaining -= take

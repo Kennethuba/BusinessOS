@@ -81,7 +81,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "business_os.db"
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
 
         /** Closes the open database so its file can be replaced (restore). */
         fun closeInstance() {
@@ -174,6 +174,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v7 -> v8: a return points at the sale it came from. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `sales` ADD COLUMN `returnOfSaleId` TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -184,7 +191,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     // No fallbackToDestructiveMigration — explicit migrations required.
                     .build()
                 INSTANCE = instance

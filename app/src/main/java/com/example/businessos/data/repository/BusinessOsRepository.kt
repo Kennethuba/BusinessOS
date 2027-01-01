@@ -1080,6 +1080,8 @@ class BusinessOsRepository(
             val sale = saleDao.getSaleById(saleId, bizId)
                 ?: throw IllegalArgumentException("Sale not found")
             if (sale.isVoided) throw IllegalStateException("Sale is already voided")
+            if (sale.returnOfSaleId != null) throw IllegalStateException("A return cannot be voided. Record a new sale instead.")
+            if (returnsOf(bizId, saleId).isNotEmpty()) throw IllegalStateException("Some of this sale has been returned. Return the rest instead of voiding it.")
 
             saleDao.markVoided(saleId, bizId, reason.trim(), userId)
 
@@ -1176,6 +1178,154 @@ class BusinessOsRepository(
         }
     }
 
+    private suspend fun returnsOf(bizId: String, saleId: String): List<SaleEntity> {
+        val ids = ArrayList<String>()
+        database.openHelper.readableDatabase.query(
+            "SELECT id FROM sales WHERE businessId=? AND returnOfSaleId=? AND isVoided=0", arrayOf<Any?>(bizId, saleId)
+        ).use { c -> while (c.moveToNext()) ids.add(c.getString(0)) }
+        return ids.mapNotNull { saleDao.getSaleById(it, bizId) }
+    }
+
+    /** How much of each line of a sale has already come back, by sale line id. */
+    suspend fun returnedQuantities(saleId: String): Map<String, Long> {
+        val bizId = getActiveBusinessId()
+        val back = HashMap<Triple<String, String?, Long>, Long>()
+        returnsOf(bizId, saleId).forEach { r ->
+            saleItemDao.getBySale(r.id).forEach {
+                val key = Triple(it.itemId, it.sizeLabel, it.unitPriceCents)
+                back[key] = (back[key] ?: 0L) - it.quantity
+            }
+        }
+        // The same goods can be on two lines of one sale: fill them one after the other.
+        return saleItemDao.getBySale(saleId).associate { line ->
+            val key = Triple(line.itemId, line.sizeLabel, line.unitPriceCents)
+            val here = minOf(back[key] ?: 0L, line.quantity)
+            back[key] = (back[key] ?: 0L) - here
+            line.id to here
+        }
+    }
+
+    /**
+     * Takes back part or all of a sale. The sale is never altered: the return is its own entry with negative
+     * amounts, so sales totals, profit and stock all come out net. [quantities] is sale line id to quantity.
+     */
+    suspend fun returnSale(saleId: String, quantities: Map<String, Long>, method: PaymentMethod, reason: String): Result<SaleEntity> = runCatching {
+        checkPermission(Permission.VOID_RECORD)
+        require(reason.isNotBlank()) { "Say why it came back" }
+        val bizId = getActiveBusinessId()
+        val userId = getActiveUserId()
+        database.withTransaction {
+            val sale = saleDao.getSaleById(saleId, bizId) ?: throw IllegalArgumentException("Sale not found")
+            check(!sale.isVoided && sale.returnOfSaleId == null) { "Nothing can be returned on this receipt" }
+            require(method != PaymentMethod.SPLIT) { "Choose one way to give the money back" }
+            require(method != PaymentMethod.CREDIT || sale.customerId != null) { "This sale has no customer, so give cash or M-Pesa back" }
+
+            val lines = saleItemDao.getBySale(saleId)
+            val already = returnedQuantities(saleId)
+            val chosen = lines.mapNotNull { l -> quantities[l.id]?.takeIf { it > 0 }?.let { l to it } }
+            require(chosen.isNotEmpty()) { "Enter how many came back" }
+            chosen.forEach { (l, q) ->
+                require(q <= l.quantity - (already[l.id] ?: 0L)) { "Only ${Qty.format(l.quantity - (already[l.id] ?: 0L))} of ${l.itemName} can still be returned" }
+            }
+
+            val prior = -returnsOf(bizId, saleId).sumOf { it.totalCents }
+            val left = sale.totalCents - prior
+            val allBack = lines.all { l -> (already[l.id] ?: 0L) + (chosen.firstOrNull { it.first.id == l.id }?.second ?: 0L) >= l.quantity }
+            // A discount on the sale comes off what is given back in the same proportion.
+            val shares = chosen.map { (l, q) -> Money(l.unitPriceCents).timesQty(q).cents }
+            val gross = shares.sum()
+            val refund = if (allBack) left else minOf(left, if (sale.subtotalCents > 0) Math.round(gross.toDouble() * sale.totalCents / sale.subtotalCents) else 0L)
+
+            val number = documentCounterDao.nextNumber(bizId, DocumentType.SALE, "RET-")
+            val id = UUID.randomUUID().toString()
+            val back = sale.copy(
+                id = id, saleNumber = number, subtotalCents = -refund, discountCents = 0L, totalCents = -refund,
+                paymentMethod = method, mpesaReference = null, userId = userId, createdAt = System.currentTimeMillis(), returnOfSaleId = saleId
+            )
+            saleDao.insertSale(back)
+
+            var unshared = refund
+            saleItemDao.insertSaleItems(chosen.mapIndexed { i, (l, q) ->
+                val part = if (i == chosen.lastIndex) unshared else if (gross > 0) shares[i] * refund / gross else 0L
+                unshared -= part
+                SaleItemEntity(
+                    id = UUID.randomUUID().toString(), saleId = id, itemId = l.itemId, itemName = l.itemName, quantity = -q,
+                    unitPriceCents = l.unitPriceCents, costPriceCents = l.costPriceCents, subtotalCents = -part, sizeLabel = l.sizeLabel
+                )
+            })
+
+            var cost = Money.ZERO
+            chosen.forEach { (l, q) ->
+                itemDao.adjustStock(l.itemId, bizId, q)
+                adjustSize(l.itemId, bizId, l.sizeLabel, q, allowCreate = true)
+                cost += Money(l.costPriceCents).timesQty(q)
+                stockMovementDao.insertMovement(
+                    newMovement(
+                        businessId = bizId, itemId = l.itemId, type = StockMovementType.RETURN, delta = q,
+                        balanceAfter = itemDao.getItemById(l.itemId, bizId)?.stockQty ?: 0L, referenceType = "SALE", referenceId = id,
+                        notes = "Return $number of ${sale.saleNumber}: ${reason.trim()}", userId = userId,
+                        unitCostCents = l.costPriceCents, sizeLabel = l.sizeLabel
+                    )
+                )
+            }
+
+            if (method == PaymentMethod.CREDIT && sale.customerId != null && refund > 0) {
+                val before = customerDao.getCustomerById(sale.customerId, bizId)
+                val autoDue = before?.let { oldestUnpaidDue(it) }
+                customerDao.updateBalanceCents(sale.customerId, bizId, -refund)
+                refreshDueDate(sale.customerId, bizId, before?.dueDate, autoDue)
+            }
+
+            val revenue = accountDao.getAccountByCode("4010", bizId) ?: throw IllegalStateException("Sales account missing")
+            val paidFrom = accountDao.getAccountByCode(if (method == PaymentMethod.CREDIT) "1200" else receiptAccountCode(method), bizId)
+                ?: throw IllegalStateException("Payment account missing")
+            if (refund > 0) {
+                postJournalEntry(
+                    bizId, back.createdAt, "Return $number of ${sale.saleNumber}", JournalSourceType.SALE, id, sale.side,
+                    listOf(
+                        JournalLineItem(revenue.id, revenue.code, revenue.name, debit = Money(refund)),
+                        JournalLineItem(paidFrom.id, paidFrom.code, paidFrom.name, credit = Money(refund))
+                    )
+                )
+            }
+            // The goods are back on the shelf, so their cost comes back too. Only if the sale booked it.
+            val cogs = accountDao.getAccountByCode("5010", bizId)
+            val stock = accountDao.getAccountByCode("1300", bizId)
+            if (cost > Money.ZERO && cogs != null && stock != null && journalEntryDao.getBySource(bizId, JournalSourceType.SALE_COST, saleId).isNotEmpty()) {
+                postJournalEntry(
+                    bizId, back.createdAt, "Cost of goods returned: $number", JournalSourceType.SALE_COST, id, sale.side,
+                    listOf(
+                        JournalLineItem(stock.id, stock.code, stock.name, debit = cost),
+                        JournalLineItem(cogs.id, cogs.code, cogs.name, credit = cost)
+                    )
+                )
+            }
+
+            writeAudit(
+                bizId, ActionType.SALE_RETURNED, userId,
+                details = "Return $number of ${sale.saleNumber}, ${Money(refund).formatted}. Reason: ${reason.trim()}"
+            )
+            back
+        }
+    }
+
+    /** Keeps the count made at closing time: what the books expected, what was there, and who counted. */
+    suspend fun saveDayCount(countedCash: Money?, countedMpesa: Money?): Result<Unit> = runCatching {
+        checkPermission(Permission.RECORD_EXPENSE)
+        require(countedCash != null || countedMpesa != null) { "Enter what you counted first" }
+        val bizId = getActiveBusinessId()
+        val userId = getActiveUserId()
+        val accounts = accountDao.getAccounts(bizId)
+        val who = getSession().name
+        val parts = listOf(Triple("Cash", "1010", countedCash), Triple("M-Pesa", "1020", countedMpesa)).mapNotNull { (name, code, counted) ->
+            counted?.let {
+                val expected = Money(accounts.firstOrNull { a -> a.code == code }?.balanceCents ?: 0L)
+                "$name: expected ${expected.formatted}, counted ${it.formatted}, difference ${(it - expected).formatted}"
+            }
+        }
+        writeAudit(bizId, ActionType.DAY_CLOSED, userId, details = parts.joinToString("\n") + "\nCounted by $who")
+    }
+
     /**
      * The due date of the oldest credit still unpaid, taking payments as clearing the oldest first.
      * Null when nothing is owed or the customer has no credit days.
@@ -1183,7 +1333,7 @@ class BusinessOsRepository(
     private fun oldestUnpaidDue(c: CustomerEntity): Long? {
         if (c.balanceCents <= 0L || c.creditDays <= 0) return null
         val term = c.creditDays * DAY_MS
-        val charges = queryPairs("SELECT createdAt + $term, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0", c.businessId, c.id) +
+        val charges = queryPairs("SELECT createdAt + $term, totalCents FROM sales WHERE businessId=? AND customerId=? AND paymentMethod='CREDIT' AND isVoided=0 AND totalCents>0", c.businessId, c.id) +
             queryPairs("SELECT dueDate, totalAmountCents FROM invoices WHERE businessId=? AND customerId=?", c.businessId, c.id)
         var left = c.balanceCents
         var oldest: Long? = null

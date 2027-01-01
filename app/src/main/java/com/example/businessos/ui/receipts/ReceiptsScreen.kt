@@ -2,6 +2,21 @@ package com.example.businessos.ui.receipts
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.core.content.FileProvider
+import com.example.businessos.data.model.PaymentMethod
+import com.example.businessos.data.model.Qty
+import com.example.businessos.ui.components.Choice
+import androidx.compose.material3.OutlinedButton
+import java.io.File
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +77,7 @@ private sealed class Open {
 fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit) {
     val sales by viewModel.sales.collectAsState()
     val payments by viewModel.payments.collectAsState()
+    var returning by remember { mutableStateOf<SaleEntity?>(null) }
     var tab by remember { mutableStateOf(0) }
     var open by remember { mutableStateOf<Open?>(null) }
 
@@ -130,16 +146,32 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit) {
         FullScreenForm(
             onDismissRequest = { open = null },
             title = { Text(tr("Receipt", "Risiti"), fontWeight = FontWeight.Bold) },
-            text = { Text(text, style = MaterialTheme.typography.bodyLarge, color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(text, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
+                    if (o is Open.Sale && !o.sale.isVoided && o.sale.returnOfSaleId == null) {
+                        OutlinedButton(onClick = { returning = o.sale; open = null }, modifier = Modifier.fillMaxWidth()) {
+                            Text(tr("Return goods", "Rudisha bidhaa"))
+                        }
+                    }
+                }
+            },
             dismissButton = { TextButton(onClick = { open = null }) { Text(tr("Close", "Funga")) } },
-            confirmButton = { TextButton(onClick = { share(context, text) }) { Text(tr("Share", "Tuma")) } }
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { share(context, text) }) { Text(tr("Send text", "Tuma maandishi")) }
+                    TextButton(onClick = { sharePicture(context, text) }) { Text(tr("Send picture", "Tuma picha")) }
+                }
+            }
         )
     }
+
+    returning?.let { sale -> ReturnForm(viewModel, sale) { returning = null } }
 }
 
 private fun saleText(business: String, s: SaleEntity, lines: List<SaleItemEntity>): String = buildString {
     appendLine(business)
-    appendLine("${tr("Receipt", "Risiti")} ${s.saleNumber}")
+    appendLine("${if (s.returnOfSaleId != null) tr("Return", "Marejesho") else tr("Receipt", "Risiti")} ${s.saleNumber}")
     appendLine(fmtDate(s.createdAt))
     s.customerName?.let { appendLine("${tr("Customer", "Mteja")}: $it") }
     appendLine()
@@ -172,4 +204,83 @@ private fun share(context: Context, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Tick what came back and how the money is given back. */
+@Composable
+private fun ReturnForm(viewModel: ReceiptsViewModel, sale: SaleEntity, onClose: () -> Unit) {
+    var lines by remember { mutableStateOf<List<SaleItemEntity>>(emptyList()) }
+    var back by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    val typed = remember { mutableStateMapOf<String, String>() }
+    var method by remember { mutableStateOf(if (sale.paymentMethod == PaymentMethod.CREDIT) "CREDIT" else if (sale.paymentMethod == PaymentMethod.MPESA) "MPESA" else "CASH") }
+    var reason by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(sale.id) {
+        lines = viewModel.saleItems(sale.id)
+        back = viewModel.returnedQuantities(sale.id)
+    }
+    val methods = buildList {
+        add("CASH" to tr("Cash", "Taslimu"))
+        add("MPESA" to "M-Pesa")
+        add("BANK" to tr("Bank", "Benki"))
+        if (sale.customerId != null) add("CREDIT" to tr("Take off what they owe", "Punguza deni"))
+    }
+    FullScreenForm(
+        onDismissRequest = onClose,
+        title = { Text(tr("Return goods", "Rudisha bidhaa"), fontWeight = FontWeight.Bold) },
+        confirmButton = {
+            TextButton(enabled = !saving, onClick = {
+                val quantities = typed.filterValues { it.isNotBlank() }.mapValues { Qty.parse(it.value) }
+                if (quantities.values.any { it == null }) { error = tr("Check the quantities", "Angalia idadi"); return@TextButton }
+                saving = true
+                viewModel.returnSale(sale.id, quantities.mapValues { it.value!! }, PaymentMethod.valueOf(method), reason) { result ->
+                    saving = false
+                    result.onSuccess { onClose() }.onFailure { error = it.message }
+                }
+            }) { Text(tr("Save", "Hifadhi")) }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                error?.let { Text(it, color = StatusRed, fontWeight = FontWeight.Bold) }
+                lines.forEach { l ->
+                    val left = l.quantity - (back[l.id] ?: 0L)
+                    Text("${l.itemName}${l.sizeLabel?.let { " ($it)" } ?: ""}: ${Qty.format(left)} ${tr("can come back", "zinaweza kurudi")}", color = TextPrimary)
+                    if (left > 0) OutlinedTextField(
+                        value = typed[l.id] ?: "", onValueChange = { typed[l.id] = it },
+                        label = { Text(tr("How many came back", "Ngapi zimerudi")) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Choice(tr("Give the money back by", "Rudisha pesa kwa"), methods, method, { method = it })
+                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text(tr("Why it came back", "Sababu")) }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    )
+}
+
+/** The receipt drawn as a picture, for sending on WhatsApp. */
+private fun sharePicture(context: Context, text: String) {
+    runCatching {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK; textSize = 30f }
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, 600).setLineSpacing(8f, 1f).build()
+        val picture = Bitmap.createBitmap(680, layout.height + 80, Bitmap.Config.ARGB_8888)
+        Canvas(picture).apply {
+            drawColor(android.graphics.Color.WHITE)
+            translate(40f, 40f)
+            layout.draw(this)
+        }
+        val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "receipt-${System.currentTimeMillis()}.png")
+        file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { android.widget.Toast.makeText(context, tr("Could not make the picture", "Imeshindwa kutengeneza picha"), android.widget.Toast.LENGTH_LONG).show() }
 }

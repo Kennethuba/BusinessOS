@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Process
 import androidx.core.content.FileProvider
 import com.example.businessos.data.local.AppDatabase
+import com.example.businessos.util.BackupArchive
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,12 +26,17 @@ object BackupRestoreHelper {
         object Success : RestoreResult()
         data class Failure(val reason: String) : RestoreResult()
         data class RolledBack(val reason: String) : RestoreResult()
+        /** The file is locked: ask for its password and try again. */
+        data class NeedsPassword(val wrong: Boolean) : RestoreResult()
     }
 
     private val REQUIRED_TABLES = listOf("businesses", "users", "accounts", "journal_entries", "journal_lines")
 
-    /** Writes a complete copy of the database and opens the share sheet. Returns an error message or null. */
-    fun exportDatabaseBackup(context: Context, database: AppDatabase): String? {
+    /**
+     * Writes the database and pictures into one file and opens the share sheet. With a password the file is
+     * locked and cannot be read without it. Returns an error message or null.
+     */
+    fun exportDatabaseBackup(context: Context, database: AppDatabase, password: String = ""): String? {
         return try {
             database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             val dbFile = context.getDatabasePath(AppDatabase.DB_NAME)
@@ -39,14 +45,15 @@ object BackupRestoreHelper {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
             val dir = File(context.cacheDir, "backups").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            val out = File(dir, "BusinessOS_Backup_$stamp.db")
-            dbFile.copyTo(out, overwrite = true)
+            val out = File(dir, "BusinessOS_Backup_$stamp.bosbackup")
+            out.writeBytes(BackupArchive.pack(dbFile, context.filesDir, password))
 
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, "BusinessOS backup $stamp")
+                clipData = android.content.ClipData.newRawUri("", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -96,16 +103,30 @@ object BackupRestoreHelper {
     }
 
     /** Replaces the current data with the backup at [source]. The caller must then restart the app. */
-    fun restoreDatabaseFromUri(context: Context, source: Uri): RestoreResult {
+    fun restoreDatabaseFromUri(context: Context, source: Uri, password: String = ""): RestoreResult {
+        val unpacked = File(context.cacheDir, "restore_unpacked")
         val live = context.getDatabasePath(AppDatabase.DB_NAME)
         val dir = live.parentFile ?: return RestoreResult.Failure("Cannot find the data folder")
         val incoming = File(dir, "incoming_restore.db")
         val rollbackDir = File(context.cacheDir, "rollback").apply { deleteRecursively(); mkdirs() }
         val parts = listOf("", "-wal", "-shm")
         try {
-            context.contentResolver.openInputStream(source)?.use { input ->
-                incoming.outputStream().use { input.copyTo(it) }
-            } ?: return RestoreResult.Failure("Cannot read the chosen file")
+            var data = context.contentResolver.openInputStream(source)?.use { it.readBytes() }
+                ?: return RestoreResult.Failure("Cannot read the chosen file")
+            if (BackupArchive.isLocked(data)) {
+                if (password.isEmpty()) return RestoreResult.NeedsPassword(wrong = false)
+                data = BackupArchive.unlock(data, password) ?: return RestoreResult.NeedsPassword(wrong = true)
+            }
+            unpacked.deleteRecursively()
+            if (BackupArchive.isZip(data)) {
+                BackupArchive.unpack(data, unpacked)
+                val inside = File(unpacked, BackupArchive.DATABASE)
+                if (!inside.exists()) return RestoreResult.Failure("This is not a BusinessOS backup")
+                inside.copyTo(incoming, overwrite = true)
+            } else {
+                // Backups made by older versions are the bare database file.
+                incoming.writeBytes(data)
+            }
 
             validate(incoming)?.let { incoming.delete(); return RestoreResult.Failure(it) }
 
@@ -129,6 +150,10 @@ object BackupRestoreHelper {
             } finally {
                 incoming.delete()
             }
+            for (folder in BackupArchive.PICTURE_FOLDERS) {
+                File(unpacked, folder).takeIf { it.isDirectory }?.copyRecursively(File(context.filesDir, folder), overwrite = true)
+            }
+            unpacked.deleteRecursively()
             return RestoreResult.Success
         } catch (e: Exception) {
             incoming.delete()

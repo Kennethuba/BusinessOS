@@ -243,7 +243,9 @@ fun DailyCashUpTab(
     accounts: List<AccountEntity>,
     onAdjust: (accountCode: String, differenceCents: Long, extraAs: MoneyInSource?) -> Unit,
     onAddExpense: (FormPrefill) -> Unit,
-    onReceiveMoney: (FormPrefill) -> Unit
+    onReceiveMoney: (FormPrefill) -> Unit,
+    pastCounts: List<com.example.businessos.data.local.entity.AuditLogEntity> = emptyList(),
+    onSaveCount: (Money?, Money?) -> Unit = { _, _ -> }
 ) {
     val cal = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -302,6 +304,22 @@ fun DailyCashUpTab(
                 onExtraAs = { confirm = Triple("1020", diff.cents, it) },
                 onSpent = { onAddExpense(FormPrefill(Money(-diff.cents).toFormattedDouble(), "1020")) },
                 onForgot = { onReceiveMoney(FormPrefill(diff.toFormattedDouble(), "1020")) })
+        }
+        if (cashStr.isNotBlank() || mpesaStr.isNotBlank()) {
+            // Fix any difference first: the saved count records what the books say right now.
+            com.example.businessos.ui.components.Button(
+                onClick = { onSaveCount(cashStr.takeIf { it.isNotBlank() }?.let { Money.parseOrZero(it) }, mpesaStr.takeIf { it.isNotBlank() }?.let { Money.parseOrZero(it) }) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(tr("Save today's count", "Hifadhi hesabu ya leo")) }
+        }
+        if (pastCounts.isNotEmpty()) {
+            SectionCard(tr("Saved counts", "Hesabu zilizohifadhiwa")) {
+                pastCounts.forEach {
+                    Text(java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it.createdAt)), color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text(it.afterValue ?: "", color = TextMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
         }
     }
 

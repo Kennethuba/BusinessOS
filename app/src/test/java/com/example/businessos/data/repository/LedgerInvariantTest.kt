@@ -141,6 +141,41 @@ class LedgerInvariantTest {
         assertBooksBalance()
     }
 
+    @Test
+    fun partReturnsComeOutOfSalesStockAndCost() = runBlocking {
+        val item = repo.createItem("Polish", Money(10_000), Money(8_000), costPrice = Money(6_000), initialStock = 10_000L).getOrThrow()
+        val sale = repo.recordSale(null, null, listOf(SaleLineItem(item.id, "Polish", 4_000L, Money(10_000), Money(6_000))),
+            discount = Money(4_000), paymentMethod = PaymentMethod.CASH).getOrThrow()
+        val line = db.saleItemDao().getBySale(sale.id).single()
+        val cashAfterSale = scalar("SELECT balanceCents FROM accounts WHERE code='1010' AND businessId='$bizId'")
+
+        // One of four back: a quarter of what was really paid, after the discount.
+        val first = repo.returnSale(sale.id, mapOf(line.id to 1_000L), PaymentMethod.CASH, "wrong colour").getOrThrow()
+        assertEquals(-9_000L, first.totalCents)
+        assertEquals(7_000L, scalar("SELECT stockQty FROM items WHERE id='${item.id}'"))
+        assertEquals(cashAfterSale - 9_000, scalar("SELECT balanceCents FROM accounts WHERE code='1010' AND businessId='$bizId'"))
+        assertTrue(repo.voidSale(sale.id, "x").isFailure)
+        assertTrue(repo.voidSale(first.id, "x").isFailure)
+        assertTrue(repo.returnSale(sale.id, mapOf(line.id to 4_000L), PaymentMethod.CASH, "too many").isFailure)
+
+        repo.returnSale(sale.id, mapOf(line.id to 3_000L), PaymentMethod.CASH, "rest").getOrThrow()
+        assertEquals(0L, scalar("SELECT SUM(totalCents) FROM sales"))
+        assertEquals(0L, scalar("SELECT balanceCents FROM accounts WHERE code='4010' AND businessId='$bizId'"))
+        assertEquals(0L, scalar("SELECT balanceCents FROM accounts WHERE code='5010' AND businessId='$bizId'"))
+        // Refunds count as money out; they do not cancel themselves out of the cashbook.
+        val cash = repo.cashbookTotals(0L, Long.MAX_VALUE).getOrThrow()
+        assertEquals(cash.moneyIn, cash.moneyOut)
+        assertEquals(36_000L, cash.moneyOut.cents)
+        assertBooksBalance()
+    }
+
+    @Test
+    fun theDayCountIsKept() = runBlocking {
+        assertTrue(repo.saveDayCount(null, null).isFailure)
+        repo.saveDayCount(Money(99_000), null).getOrThrow()
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM audit_logs WHERE actionType='DAY_CLOSED' AND afterValue LIKE '%difference%'"))
+    }
+
     private fun balanceOf(code: String): Long =
         scalar("SELECT balanceCents FROM accounts WHERE code = '$code' AND businessId = '$bizId'")
 

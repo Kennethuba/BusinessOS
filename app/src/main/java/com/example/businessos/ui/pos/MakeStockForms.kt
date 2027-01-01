@@ -427,6 +427,7 @@ private fun movementLabel(t: StockMovementType): String = when (t) {
     StockMovementType.SALE -> tr("Sold", "Imeuzwa")
     StockMovementType.JOB_PART -> tr("Used on an order", "Imetumika kwenye oda")
     StockMovementType.ADJUSTMENT -> tr("Stock count", "Hesabu ya akiba")
+    StockMovementType.RETURN -> tr("Returned by customer", "Imerudishwa")
     StockMovementType.VOID_SALE -> tr("Sale cancelled", "Mauzo yamefutwa")
     StockMovementType.VOID_JOB -> tr("Order cancelled", "Oda imefutwa")
     StockMovementType.PRODUCTION_USED -> tr("Used to make stock", "Imetumika kutengeneza")

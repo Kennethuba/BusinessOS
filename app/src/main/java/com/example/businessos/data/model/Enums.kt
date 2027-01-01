@@ -149,7 +149,9 @@ enum class ActionType {
     STOCK_EDITED,
     STOCK_ADJUSTED,
     WAGE_PAID,
-    ROLE_CHANGED
+    ROLE_CHANGED,
+    SALE_RETURNED,
+    DAY_CLOSED
 }
 
 enum class StockMovementType {
@@ -162,7 +164,8 @@ enum class StockMovementType {
     VOID_JOB,
     PRODUCTION_USED,
     PRODUCTION_OUTPUT,
-    SCRAP_IN
+    SCRAP_IN,
+    RETURN
 }
 
 enum class DocumentType {

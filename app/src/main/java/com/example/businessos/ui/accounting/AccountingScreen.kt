@@ -226,7 +226,9 @@ fun AccountingScreen(
                     accounts = accounts,
                     onAdjust = { code, diff, extra -> viewModel.adjustCount(code, diff, extra) },
                     onAddExpense = { expenseForm = it },
-                    onReceiveMoney = { receiveForm = it }
+                    onReceiveMoney = { receiveForm = it },
+                    pastCounts = viewModel.dayCounts.collectAsState().value,
+                    onSaveCount = { cash, mpesa -> viewModel.saveDayCount(cash, mpesa) }
                 )
             }
         }

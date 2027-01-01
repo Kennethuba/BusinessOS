@@ -244,6 +244,19 @@ class AccountingViewModel(
         }
     }
 
+    /** Past closing counts, newest first. */
+    val dayCounts = repository.observeAuditLogs()
+        .map { logs -> logs.filter { it.actionType == com.example.businessos.data.model.ActionType.DAY_CLOSED }.take(14) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun saveDayCount(cash: Money?, mpesa: Money?) {
+        viewModelScope.launch {
+            repository.saveDayCount(cash, mpesa).onSuccess {
+                _userMessage.value = AppLanguageManager.tr("Today's count is saved", "Hesabu ya leo imehifadhiwa")
+            }.onFailure { _userMessage.value = it.message ?: "Could not save" }
+        }
+    }
+
     fun adjustCount(accountCode: String, differenceCents: Long, extraAs: MoneyInSource?) {
         viewModelScope.launch {
             repository.recordCashAdjustment(accountCode, differenceCents, extraAs).onSuccess {

@@ -49,7 +49,9 @@ data class SaleEntity(
     val voidedByUserId: String? = null,
     val voidedAt: Long? = null,
     val userId: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Set on a return: the sale the goods came back from. A return has negative quantities and amounts. */
+    val returnOfSaleId: String? = null
 ) {
     val total: Double get() = totalCents / 100.0
     val subtotal: Double get() = subtotalCents / 100.0
