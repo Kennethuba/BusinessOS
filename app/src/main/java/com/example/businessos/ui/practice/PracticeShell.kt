@@ -204,7 +204,7 @@ fun PracticeShell(
                         Stat(tr("Owed to you", "Unadai"), Money(unpaid.sumOf { it.balanceDueCents }).formatted, Modifier.weight(1f))
                         val month = Periods.start("month")
                         Stat(tr("Expenses this month", "Matumizi mwezi huu"),
-                            Money(expenses.filter { it.businessId == businessId && it.date >= month && !it.isVoided }.sumOf { it.amountCents }).formatted, Modifier.weight(1f))
+                            Money(expenses.filter { it.businessId == businessId && it.createdAt >= month && !it.isVoided }.sumOf { it.amountCents }).formatted, Modifier.weight(1f))
                     }
                     if (toClose.isNotEmpty()) {
                         Heading(tr("Needs attention", "Zinahitaji hatua"))
